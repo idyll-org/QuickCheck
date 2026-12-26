@@ -80,12 +80,12 @@ someStore known =
 -- `known` is each key given out, and what was put for it.
 useStore : Ref (List Int) -> Vector (Int, Int) -> Store -> Vector (Int, Int) ! {Case, Test, Mut}
 useStore held known (Put n) =
-  let key = keyOf (L.length (getRef held))
+  let key = held |> getRef |> L.length |> keyOf
       u = setRef held (n :: getRef held)
   in V.pushBack known (key, n)
 useStore held known (Get key) =
   let put = V.find (\(k, n) -> k == key) known
-      got = V.get (V.fromList (L.reverse (getRef held))) ((1000 - key) / 7)
+      got = V.get (held |> getRef |> L.reverse |> V.fromList) ((1000 - key) / 7)
       u = assertEq got (Maybe.map snd put) "what was put"
       v = label "gets"
   in known

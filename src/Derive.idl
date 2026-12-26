@@ -90,7 +90,7 @@ making d c =
       w = refuseOperator name
   in Making {
     kind = hardest (L.map (kindOf (E.dataName d)) fields),
-    weight = weightOf name (E.attrsNamed "weight" (E.ctorAttrs c)),
+    weight = c |> E.ctorAttrs |> E.attrsNamed "weight" |> weightOf name,
     name,
     fields
   }
@@ -130,8 +130,8 @@ weightOf name other = failAt name "a weight is one number, 0 or more: @weight(3)
 kindOf : String -> Term -> Fields
 kindOf name t
   | headOf t == name = Itself
-  | L.any (\w -> w == name) (wordsOf (renderTerm t)) = Within
-  | L.all (\w -> S.isEmpty w or isPlain w) (wordsOf (renderTerm t)) = Plain
+  | t |> renderTerm |> wordsOf |> L.any (\w -> w == name) = Within
+  | t |> renderTerm |> wordsOf |> L.all (\w -> S.isEmpty w or isPlain w) = Plain
   | otherwise = Others
 
 hardest : List Fields -> Fields
@@ -153,7 +153,7 @@ isPlain w =
 -- The names in some source text.
 wordsOf : String -> List String
 wordsOf text =
-  S.split " " (S.fromChars (L.map (\c -> if isWordChar c then c else ' ') (S.chars text)))
+  text |> S.chars |> L.map (\c -> if isWordChar c then c else ' ') |> S.fromChars |> S.split " "
 
 isWordChar : Char -> Bool
 isWordChar c =

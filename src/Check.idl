@@ -119,7 +119,7 @@ running c prop i t
     case P.drawing (V.singleton (i % (c.size + 1))) True (seed (c.seed + i * 7919)) (sized prop) of
       ((Passed, log), used) -> running c prop (i + 1) (tallied log t)
       ((Discarded, log), used) -> running c prop (i + 1) { t | left = t.left + 1 }
-      ((Failed why, log), used) -> reported t (refuted c prop i used (told why log))
+      ((Failed why, log), used) -> log |> told why |> refuted c prop i used |> reported t
 
 -- How big a size may be asked for.
 mostSize : Int
@@ -235,7 +235,7 @@ enumerating c prop draws t
   | otherwise =
     case bounded draws (sized prop) of
       ((Failed why, log), used) ->
-        reported t (refuted c prop (t.held + t.left) (V.map fst used) (told why log))
+        log |> told why |> refuted c prop (t.held + t.left) (V.map fst used) |> reported t
       ((v, log), used) ->
         let t2 = if v == Passed then tallied log t else { t | left = t.left + 1 }
         in case following used (V.len used - 1) of
@@ -279,7 +279,7 @@ boundedFrom given act =
 -- or a program that checks something. Nothing fails.
 @pub
 quickCheck : (() -> () ! {Gen, Case, Test, Abort | e}) -> () ! {Console | e}
-quickCheck prop = putStrLn (reportText (run standard prop))
+quickCheck prop = prop |> run standard |> reportText |> putStrLn
 
 -- A report as text: how it ended, then how many cases in a hundred had each
 -- label, the most common first.

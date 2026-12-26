@@ -269,7 +269,7 @@ character u
 -- Text of what `item` makes, about half of `n` characters.
 @pub
 textOf : Int -> (() -> Char ! {Gen | e}) -> String ! {Gen | e}
-textOf n item = S.fromChars (V.toList (several n item))
+textOf n item = item |> several n |> V.toList |> S.fromChars
 
 -- A name as programs have them: a letter, then letters, digits and `_`, no
 -- more than `n` of those.
