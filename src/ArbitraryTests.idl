@@ -1,0 +1,134 @@
+-- The values each instance and generator makes: the simplest from draws of
+-- 0, and among many, the ones they are there to find.
+
+use Std.Test (assertEq, assertTrue, failure)
+use Std.Test.Property (Gen, pick, between, generated, sample)
+use Std.Bool (not)
+use Std.Cmp (Ord)
+use Std.Collections.HashMap (HashMap)
+use Std.Collections.List as L
+use Std.Collections.Map (Map, MapBy)
+use Std.Collections.Map as M
+use Std.Collections.Set (Set)
+use Std.Collections.Set as Set
+use Std.Collections.Tree (Tree)
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Std.Either (Either)
+use Std.Num.BigInt (BigInt)
+use Std.Num.Float (isNaN, isFinite)
+use Std.String as S
+use Case (Case, assume, classify, cover, size)
+use Check (check, checkAll, checkWith, run, standard)
+use Arbitrary (Arbitrary, arbitrary, given, givenFrom)
+use Generators (among, frequency, suchThat, around, integer, integerOf, float, several, some, exactly, shuffled, someOf, identifier)
+
+-- What an instance makes of draws of 0, as text.
+simplest : (a : Type) -> {auto g : Arbitrary a} -> {auto d : Debug a} -> String
+simplest a = debug (generated V.empty (\(u : ()) -> (arbitrary 30 : a)))
+
+-- How many of a hundred values are not the simplest.
+others : (a : Type) -> {auto g : Arbitrary a} -> {auto d : Debug a} -> Int
+others a =
+  V.len (V.filter (\(i : Int) ->
+    debug (sample (i * 7919) (\(u : ()) -> (arbitrary 30 : a))) != simplest a) (V.range 0 100))
+
+varies : (a : Type) -> {auto g : Arbitrary a} -> {auto d : Debug a} -> String -> () ! Test
+varies a shown =
+  let u = assertEq (simplest a) shown "of draws of 0"
+  in assertTrue (others a > 40) ("mostly other values than " ++ shown)
+
+@test
+everyInstanceIsSimpleAtZeroAndVaries : () -> () ! Test
+everyInstanceIsSimpleAtZeroAndVaries u =
+  let a = varies Int "0"
+      b = varies Int8 "0"
+      c = varies UInt64 "0"
+      d = varies Float "0.0"
+      e = varies Float32 "0.0"
+      f = varies BigInt "0"
+      g = varies Bool "False"
+      h = varies Char "'a'"
+      i = varies String "\"\""
+      k = varies (Maybe Int) "Nothing"
+      l = varies (Result Int String) "Err(0)"
+      m = varies (List Int) "#[]"
+      n = varies (Array Int) "#[]"
+      o = varies (Vector (Vector Int)) "#[]"
+      p = varies (Either Int Bool) "Left(0)"
+      q = varies (Map Int Bool) (debug (M.empty : Map Int Bool))
+      r = varies (Set Int) (debug (Set.empty : Set Int))
+  in assertTrue (others (HashMap String Int) > 40) "hash maps vary"
+
+@test
+aMapIsInOrder : () -> () ! Test
+aMapIsInOrder u =
+  check (\(p : ()) ->
+    let m = (given "m" : Map Int Int)
+        v = cover 30 (M.size m > 5) "more than five"
+        ks = V.toList (M.keys m)
+    in assertEq ks (L.sort ks) "keys")
+
+@test
+numbersReachTheirEnds : () -> () ! Test
+numbersReachTheirEnds u =
+  let many = { standard | runs = 5000 }
+      least = 0 - 9223372036854775807 - 1
+      a =
+        checkWith many (\(p : ()) ->
+          let n = (given "n" : Int)
+              v = classify (n == least) "least"
+              w = classify (n == 9223372036854775807) "greatest"
+          in cover 70 (n <= size () and n >= 0 - size ()) "small")
+      r =
+        run many (\(p : ()) ->
+          let n = (given "n" : Int)
+              v = classify (n == least) "least"
+          in classify (n == 9223372036854775807) "greatest")
+      s =
+        run many (\(p : ()) ->
+          let n = (given "n" : Int8)
+              v = classify (n == toInt8 (0 - 128)) "least"
+          in classify (n == toInt8 127) "greatest")
+      b = assertEq (V.toList (M.keys r.labels)) ("greatest" :: "least" :: Nil) "both ends of Int"
+  in assertEq (V.toList (M.keys s.labels)) ("greatest" :: "least" :: Nil) "both ends of Int8"
+
+@test
+floatsReachTheOnesCodeForgets : () -> () ! Test
+floatsReachTheOnesCodeForgets u =
+  checkWith { standard | runs = 2000 } (\(p : ()) ->
+    let x = (given "x" : Float)
+        a = cover 0 (isNaN x) "NaN"
+        n = classify (isNaN x) "NaN"
+    in cover 80 (isFinite x) "finite")
+
+@test
+generatorsKeepTheirWord : () -> () ! Test
+generatorsKeepTheirWord u =
+  check (\(p : ()) ->
+    let n = givenFrom "n" (\(v : ()) -> between 0 20)
+        xs = givenFrom "xs" (\(v : ()) -> exactly n (\(w : ()) -> integer 100))
+        ys = givenFrom "ys" (\(v : ()) -> shuffled xs)
+        zs = givenFrom "zs" (\(v : ()) -> someOf xs)
+        k = givenFrom "k" (\(v : ()) -> around n)
+        f = givenFrom "f" (\(v : ()) -> frequency (0, \w -> 1) #[(1, \w -> 2), (0, \w -> 3)])
+        name = givenFrom "name" (\(v : ()) -> identifier 5)
+        a = assertEq (V.len xs) n "exactly"
+        b = assertEq (L.sort (V.toList ys)) (L.sort (V.toList xs)) "shuffled"
+        c = assertTrue (V.len zs <= n and V.all (\z -> V.elem z xs) zs) "some of"
+        d = assertTrue (k >= 0 - n and k <= n) "around"
+        e = assertEq f 2 "weights of 0"
+        g = assertTrue (S.byteLength name >= 1 and S.byteLength name <= 6) "a name"
+    in assertTrue (V.len (some 0 (\(v : ()) -> 1)) == 1) "some")
+
+@test
+suchThatHoldsOrLeavesTheCase : () -> () ! Test
+suchThatHoldsOrLeavesTheCase u =
+  let a =
+        check (\(p : ()) ->
+          let n = givenFrom "n" (\(v : ()) -> suchThat (\(w : ()) -> pick 100) (\n -> n % 2 == 0))
+          in assertEq (n % 2) 0 "even")
+      r =
+        run { standard | runs = 3 } (\(p : ()) ->
+          let n = suchThat (\(w : ()) -> pick 100) (\n -> n > 100) in ())
+  in assertEq r.passed 0 "never"

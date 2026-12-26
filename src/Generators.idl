@@ -1,0 +1,265 @@
+-- Generators beside those of `Std.Test.Property` (`between`, `bool`,
+-- `element`, `oneOf`, `maybe`, `vector`, `char`, `text`).
+--
+-- A generator is a function that performs `Gen`, as there, so these and
+-- those go together in one of your own. Each makes its simplest value when
+-- it draws nothing but 0, which is what a failing case is made smaller
+-- towards.
+
+use Std.Test.Property (Gen, pick)
+use Std.Num.Bits (shl)
+use Std.Collections.Map as M
+use Std.Collections.Map (Map)
+use Std.Collections.Set as Set
+use Std.Collections.Set (Set)
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Std.String as S
+use Std.Cmp (Ord)
+use Std.Hash (Hash)
+use Std.Collections.HashMap as H
+use Std.Collections.HashMap (HashMap)
+use Case (Case, discard)
+
+-- ---------------------------------------------------------------------------
+-- Choosing
+-- ---------------------------------------------------------------------------
+
+-- `first`, or one of `rest`: one that has to have a value to give, where
+-- `Std.Test.Property.element` gives `Nothing` of none.
+@pub
+among : {a : Type} -> a -> Vector a -> a ! Gen
+among first rest = let k = pick (V.len rest + 1) in V.getOr first rest (k - 1)
+
+-- What one of the generators makes, each chosen as often as its weight
+-- says: `frequency (3, small) #[(1, large)]` is `small`'s three times in
+-- four. One of weight 0 is never chosen, unless all are, and then the first
+-- is. Put the simplest first.
+@pub
+frequency
+   : {a : Type}
+  -> (Int, () -> a ! {Gen | e})
+  -> Vector (Int, () -> a ! {Gen | e})
+  -> a ! {Gen | e}
+frequency (w, first) rest =
+  let k = pick (positive w + V.sumBy weight rest)
+  in if k < positive w then first () else weighted first rest 0 (k - positive w)
+
+positive : Int -> Int
+positive w = if w < 0 then 0 else w
+
+weight : {a : Type} -> (Int, () -> a ! e) -> Int
+weight (w, g) = positive w
+
+-- The one of `rest`, from the `i`th on, that the draw `k` falls to.
+@terminating
+weighted
+   : {a : Type}
+  -> (() -> a ! {Gen | e})
+  -> Vector (Int, () -> a ! {Gen | e})
+  -> Int
+  -> Int
+  -> a ! {Gen | e}
+weighted first rest i k =
+  case V.get rest i of
+    Nothing -> first ()
+    Just (w, g)
+      | k < positive w -> g ()
+      | otherwise -> weighted first rest (i + 1) (k - positive w)
+
+-- What `item` makes that `keep` holds of, tried at most a hundred times:
+-- after that the case is left, as `assume` leaves one. Drawing a value that
+-- holds to begin with is quicker, and shrinks better.
+@pub
+suchThat : {a : Type} -> (() -> a ! {Gen, Case | e}) -> (a -> Bool) -> a ! {Gen, Case | e}
+suchThat item keep = trying 100 item keep
+
+@terminating
+trying : {a : Type} -> Int -> (() -> a ! {Gen, Case | e}) -> (a -> Bool) -> a ! {Gen, Case | e}
+trying left item keep
+  | left <= 0 = discard ()
+  | otherwise = let x = item () in if keep x then x else trying (left - 1) item keep
+
+-- ---------------------------------------------------------------------------
+-- Numbers
+-- ---------------------------------------------------------------------------
+
+-- From `0 - n` to `n`, both of them included: 0 when it shrinks, and a
+-- negative number to one nearer 0, and then to a positive one.
+@pub
+around : Int -> Int ! Gen
+around n = let size = pick (n + 1) in if size == 0 then 0 else signed size
+
+signed : Int -> Int ! Gen
+signed n
+  | pick 2 == 1 = 0 - n
+  | otherwise = n
+
+-- Any `Int`, but mostly one within `n` of 0. One in twenty is at most one
+-- away from a power of two or the negative of one, where widths run out;
+-- one in twenty is the greatest, the least or -1; and one in twenty is from
+-- the whole range.
+@pub
+integer : Int -> Int ! Gen
+integer n = integerOf 64 n
+
+-- The same for an integer `width` bits wide, at most 64: a sized integer is
+-- made of its low bits, so the -1 is an unsigned one's greatest.
+@pub
+integerOf : Int -> Int -> Int ! Gen
+integerOf width n
+  | kind < 17 = around n
+  | kind == 17 = signed (shl 1 (pick width) + among 0 #[0 - 1, 1])
+  | kind == 18 = let half = shl 1 (width - 1) in among (half - 1) #[0 - half, 0 - 1]
+  | width <= 32 = pick (shl 1 width)
+  | otherwise = shl (pick 4294967296) 32 + pick 4294967296
+  where
+    kind = pick 20
+
+-- Any `Float`, but mostly one within `n` of 0, whole or with a few binary
+-- places. One in ten is one that code forgets (`-0.0`, the infinities, NaN,
+-- the largest, the smallest), and one in ten is of any size at all.
+@pub
+float : Int -> Float ! Gen
+float n
+  | kind < 5 = toFloat (around n)
+  | kind < 8 = scaled (toFloat (around (n * 64))) (0 - pick 7)
+  | kind == 8 = among 0.0 awkward
+  | otherwise = scaled (toFloat (around 9007199254740991)) (around 1000)
+  where
+    kind = pick 10
+
+-- `x` × 2^`k`.
+@terminating
+scaled : Float -> Int -> Float
+scaled x k
+  | k > 0 = scaled (x * 2.0) (k - 1)
+  | k < 0 = scaled (x * 0.5) (k + 1)
+  | otherwise = x
+
+awkward : Vector Float
+awkward =
+  #[
+    1.0,
+    0.0 - 1.0,
+    0.0 * (0.0 - 1.0),
+    1.0 / 0.0,
+    0.0 - 1.0 / 0.0,
+    0.0 / 0.0,
+    scaled 9007199254740991.0 971,
+    scaled 1.0 (0 - 1022),
+    scaled 1.0 (0 - 1074),
+    scaled 1.0 (0 - 52),
+    9007199254740992.0
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Collections
+-- ---------------------------------------------------------------------------
+
+-- What `item` makes, about half of `n` of them and now and then many more;
+-- none if `n` is 0. A draw before each says whether there is another, as in
+-- `Std.Test.Property.vector`, so it shrinks by ending.
+@pub
+several : {a : Type} -> Int -> (() -> a ! {Gen | e}) -> Vector a ! {Gen | e}
+several n item = severalMore n item V.empty
+
+@terminating
+severalMore : {a : Type} -> Int -> (() -> a ! {Gen | e}) -> Vector a -> Vector a ! {Gen | e}
+severalMore n item acc
+  | n <= 0 = acc
+  | pick (n / 2 + 2) == 0 = acc
+  | otherwise = severalMore n item (V.pushBack acc (item ()))
+
+-- At least one of what `item` makes, and otherwise as `several`.
+@pub
+some : {a : Type} -> Int -> (() -> a ! {Gen | e}) -> Vector a ! {Gen | e}
+some n item = severalMore n item (V.singleton (item ()))
+
+-- Exactly `n` of what `item` makes.
+@pub
+exactly : {a : Type} -> Int -> (() -> a ! {Gen | e}) -> Vector a ! {Gen | e}
+exactly n item = exactlyMore n item V.empty
+
+@terminating
+exactlyMore : {a : Type} -> Int -> (() -> a ! {Gen | e}) -> Vector a -> Vector a ! {Gen | e}
+exactlyMore n item acc
+  | V.len acc >= n = acc
+  | otherwise = exactlyMore n item (V.pushBack acc (item ()))
+
+-- `xs` in some order: as it is when it shrinks.
+@pub
+shuffled : {a : Type} -> Vector a -> Vector a ! Gen
+shuffled xs = shuffledFrom xs 0
+
+@terminating
+shuffledFrom : {a : Type} -> Vector a -> Int -> Vector a ! Gen
+shuffledFrom xs i
+  | i >= V.len xs - 1 = xs
+  | otherwise = shuffledFrom (swapped xs i (i + pick (V.len xs - i))) (i + 1)
+
+swapped : {a : Type} -> Vector a -> Int -> Int -> Vector a
+swapped xs i j =
+  case (V.get xs i, V.get xs j) of
+    (Just x, Just y) -> V.set (V.set xs i y) j x
+    _ -> xs
+
+-- Some of `xs`, in the order they are there: none when it shrinks.
+@pub
+someOf : {a : Type} -> Vector a -> Vector a ! Gen
+someOf xs = V.filter (\x -> pick 2 == 1) xs
+
+-- A map of what `key` and `value` make, of about half of `n` entries; fewer
+-- where a key is made twice.
+@pub
+mapOf
+   : {k v : Type}
+  -> {auto o : Ord k}
+  -> Int
+  -> (() -> k ! {Gen | e})
+  -> (() -> v ! {Gen | e})
+  -> Map k v ! {Gen | e}
+mapOf n key value = M.fromVec (several n (\(u : ()) -> let k = key () in (k, value ())))
+
+@pub
+hashMapOf
+   : {k v : Type}
+  -> {auto h : Hash k}
+  -> Int
+  -> (() -> k ! {Gen | e})
+  -> (() -> v ! {Gen | e})
+  -> HashMap k v ! {Gen | e}
+hashMapOf n key value = H.fromVec (several n (\(u : ()) -> let k = key () in (k, value ())))
+
+@pub
+setOf : {a : Type} -> {auto o : Ord a} -> Int -> (() -> a ! {Gen | e}) -> Set a ! {Gen | e}
+setOf n item = Set.fromVec (several n item)
+
+-- ---------------------------------------------------------------------------
+-- Text
+-- ---------------------------------------------------------------------------
+
+-- Text of what `item` makes, about half of `n` characters.
+@pub
+textOf : Int -> (() -> Char ! {Gen | e}) -> String ! {Gen | e}
+textOf n item = S.fromChars (V.toList (several n item))
+
+-- A name as programs have them: a letter, then letters, digits and `_`, no
+-- more than `n` of those.
+@pub
+identifier : Int -> String ! Gen
+identifier n =
+  let first = lower ()
+  in S.fromChars (first :: V.toList (Std.Test.Property.vector n (\(u : ()) -> wordChar ())))
+
+lower : () -> Char ! Gen
+lower u = charFromCode (97 + pick 26)
+
+wordChar : () -> Char ! Gen
+wordChar u
+  | kind < 5 = lower ()
+  | kind == 5 = charFromCode (65 + pick 26)
+  | kind == 6 = charFromCode (48 + pick 10)
+  | otherwise = '_'
+  where
+    kind = pick 8

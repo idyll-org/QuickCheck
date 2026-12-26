@@ -1,0 +1,155 @@
+-- The values of a type, any of them: `Arbitrary`, which says how a type's
+-- values are made, and `given`, which draws one for a property and names it
+-- in what a failure says.
+--
+--   let xs = (given "xs" : Vector Int)
+--       n = givenFrom "n" (\u -> between 0 10)
+--
+-- An instance for a type of your own is written with `@derive(Arbitrary)`
+-- (see `Derive`), or by hand where not every value the type has makes sense:
+--
+--   instance Arbitrary Date where
+--     arbitrary n = date (between 1900 2100) (between 1 13) (between 1 29)
+--
+-- `arbitrary n` makes a value of size `n`: about how far a number is from 0,
+-- or twice how many items a collection has. What a value is made of is made
+-- at half its size, so a type that holds itself comes to an end; at 0 a
+-- collection is empty.
+
+use Std.Test.Property (Gen, pick, anyChar, bool)
+use Std.Cmp (Ord)
+use Std.Hash (Hash)
+use Std.Either (Either)
+use Std.Num.BigInt (BigInt)
+use Std.Num.Nat (Nat)
+use Std.Num.Nat.Nat.*
+use Std.Ordering (Ordering)
+use Std.Ordering.Ordering.*
+use Std.Collections.HashMap (HashMapBy)
+use Std.Collections.Map (MapBy)
+use Std.Collections.Set (SetBy)
+use Std.Collections.Tree (Tree)
+use Std.Collections.Tree as T
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Case (Case, note, size)
+use Generators (integer, integerOf, around, float, several, among, textOf, mapOf, hashMapOf, setOf)
+
+@pub
+trait Arbitrary (a : Type) where
+  arbitrary : Int -> a ! Gen
+
+-- A value of the type wanted, called `name` in what a failure says.
+@pub
+given : {a : Type} -> {auto g : Arbitrary a} -> {auto d : Debug a} -> String -> a ! {Gen, Case}
+given name = let n = size () in givenFrom name (\(u : ()) -> arbitrary n)
+
+-- What `item` makes, called `name` in what a failure says.
+@pub
+givenFrom
+   : {a : Type}
+  -> {auto d : Debug a}
+  -> String
+  -> (() -> a ! {Gen, Case | e})
+  -> a ! {Gen, Case | e}
+givenFrom name item =
+  let x = item ()
+      u = note name (debug x)
+  in x
+
+instance Arbitrary Int where
+  arbitrary n = integer n
+
+instance Arbitrary Int8 where
+  arbitrary n = toInt8 (integerOf 8 n)
+
+instance Arbitrary Int16 where
+  arbitrary n = toInt16 (integerOf 16 n)
+
+instance Arbitrary Int32 where
+  arbitrary n = toInt32 (integerOf 32 n)
+
+instance Arbitrary UInt8 where
+  arbitrary n = toUInt8 (integerOf 8 n)
+
+instance Arbitrary UInt16 where
+  arbitrary n = toUInt16 (integerOf 16 n)
+
+instance Arbitrary UInt32 where
+  arbitrary n = toUInt32 (integerOf 32 n)
+
+instance Arbitrary UInt64 where
+  arbitrary n = toUInt64 (integer n)
+
+instance Arbitrary Float where
+  arbitrary n = float n
+
+instance Arbitrary Float32 where
+  arbitrary n = toFloat32 (float n)
+
+instance Arbitrary BigInt where
+  arbitrary n = fromInt (integer n) * fromInt (integer n) + fromInt (around n)
+
+instance Arbitrary Nat where
+  arbitrary n = counted (pick (n + 1))
+
+instance Arbitrary Bool where
+  arbitrary n = bool ()
+
+instance Arbitrary () where
+  arbitrary n = ()
+
+instance Arbitrary Char where
+  arbitrary n = anyChar ()
+
+instance Arbitrary String where
+  arbitrary n = textOf n (\(u : ()) -> anyChar ())
+
+instance Arbitrary Ordering where
+  arbitrary n = among Less #[Equal, Greater]
+
+instance Arbitrary a => Arbitrary b => Arbitrary (a, b) where
+  arbitrary n = let x = arbitrary n in (x, arbitrary n)
+
+instance Arbitrary a => Arbitrary (Maybe a) where
+  arbitrary n
+    | n <= 0 or pick 4 == 0 = Nothing
+    | otherwise = Just (arbitrary (n / 2))
+
+instance Arbitrary e => Arbitrary a => Arbitrary (Result e a) where
+  arbitrary n
+    | pick 4 == 0 = Err (arbitrary (n / 2))
+    | otherwise = Ok (arbitrary (n / 2))
+
+instance Arbitrary a => Arbitrary (Vector a) where
+  arbitrary n = several n (\(u : ()) -> arbitrary (n / 2))
+
+instance Arbitrary a => Arbitrary (List a) where
+  arbitrary n = V.toList (several n (\(u : ()) -> arbitrary (n / 2)))
+
+instance Arbitrary a => Arbitrary (Array a) where
+  arbitrary n = V.toArray (several n (\(u : ()) -> arbitrary (n / 2)))
+
+instance Arbitrary a => Arbitrary b => Arbitrary (Either a b) where
+  arbitrary n
+    | pick 2 == 0 = Either.Left (arbitrary (n / 2))
+    | otherwise = Either.Right (arbitrary (n / 2))
+
+-- (A map's order and a hash map's hash are looked for, and not only taken
+-- from the type, where they are erased.)
+instance {auto o : Ord k} -> Arbitrary k => Arbitrary v => Arbitrary (MapBy k o v) where
+  arbitrary n = mapOf n (\(u : ()) -> arbitrary (n / 2)) (\(u : ()) -> arbitrary (n / 2))
+
+instance {auto o : Ord a} -> Arbitrary a => Arbitrary (SetBy a o) where
+  arbitrary n = setOf n (\(u : ()) -> arbitrary (n / 2))
+
+instance {auto h : Hash k} -> Arbitrary k => Arbitrary v => Arbitrary (HashMapBy k h v) where
+  arbitrary n = hashMapOf n (\(u : ()) -> arbitrary (n / 2)) (\(u : ()) -> arbitrary (n / 2))
+
+instance PartialOrd a => Arbitrary a => Arbitrary (Tree a) where
+  arbitrary n = T.fromList (V.toList (several n (\(u : ()) -> arbitrary (n / 2))))
+
+counted : Int -> Nat
+counted n
+  | n <= 0 = Z
+  | otherwise = S (counted (n - 1))
