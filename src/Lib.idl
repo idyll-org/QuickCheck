@@ -6,17 +6,12 @@
 -- the traits in `QuickCheck.Laws`, and every way to check a property in
 -- `QuickCheck.Check`.
 
-@pub
-use Std.Test.Property (Gen, pick, between)
+@pub use Std.Test.Property (Gen, pick, between)
 
-@pub
-use Case (Case, assume, discard, label, classify, cover, note)
+@pub use Case (Case, assume, discard, label, classify, cover, note)
 
-@pub
-use Arbitrary (Arbitrary, arbitrary, given, givenFrom)
+@pub use Arbitrary (Arbitrary, arbitrary, given, givenFrom)
 
-@pub
-use Derive (Arbitrary)
+@pub use Derive (Arbitrary)
 
-@pub
-use Check (check, checkWith, checkAll, replay, quickCheck, standard)
+@pub use Check (check, checkWith, checkAll, replay, quickCheck, standard)
