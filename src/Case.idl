@@ -1,0 +1,105 @@
+-- One case of a property: what the property may say of it as it runs, and
+-- how it came out.
+--
+-- A property draws what it is about (`Gen`, Std's) and asserts what holds
+-- of it (`Test`, the prelude's). `Case` is what it may say besides: that
+-- the case is not one it is about, what to call it when the cases are
+-- counted up, and what to show of it if it fails.
+
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Std.String as S
+use Std.Test.Property (Gen)
+
+@pub
+effect Case where -- leave this case: it is not one the property is about
+  discard : {a : Type} -> () -> a
+  -- count this case under a name
+  label : String -> ()
+  -- of all cases, at least this many in a hundred have to be ones where
+  -- the test holds; the name says what they are
+  require : Int -> Bool -> String -> ()
+  -- show a value by its name if the case fails
+  note : String -> String -> ()
+  -- how big the values of this case may be, from 0
+  size : () -> Int
+
+-- How a case came out.
+@pub
+@derive(Debug, PartialEq)
+data Verdict = Passed | Failed String | Discarded
+
+use Verdict.*
+
+-- What a case said of itself: its notes, its labels, and the coverage it
+-- asked for, each in the order they were said.
+@pub
+record Log = {
+  notes : Vector (String, String),
+  labels : Vector String,
+  required : Vector (Int, Bool, String)
+}
+
+emptyLog : Log
+emptyLog = Log { notes = V.empty, labels = V.empty, required = V.empty }
+
+-- Leave this case unless `cond` holds. A property that leaves nearly all of
+-- its cases tests nothing, and fails saying so; draw values that hold to
+-- begin with where that is easy.
+@pub
+assume : Bool -> () ! Case
+assume cond
+  | cond = ()
+  | otherwise = discard ()
+
+-- Count this case under `name` if `cond` holds.
+@pub
+classify : Bool -> String -> () ! Case
+classify cond name
+  | cond = label name
+  | otherwise = ()
+
+-- The same, and the property fails if fewer than `percent` in a hundred of
+-- its cases are ones where `cond` holds.
+@pub
+cover : Int -> Bool -> String -> () ! Case
+cover percent cond name = let u = require percent cond name in classify cond name
+
+-- `prop` run once at size `n`: how it came out and what it said. An
+-- assertion that fails and an `abort` both fail the case, and what the
+-- case had said by then is kept.
+@pub
+judged : (() -> () ! {Gen, Case, Test, Abort | e}) -> Int -> (Verdict, Log) ! {Gen | e}
+judged prop n = logged (\(u : ()) -> verdict prop) n emptyLog
+
+logged : (() -> Verdict ! {Case | e}) -> Int -> (Log -> (Verdict, Log) ! e) ! e
+logged act n =
+  handle act () with
+    return v -> \(log : Log) -> (v, log)
+    discard u k -> \(log : Log) -> (Discarded, log)
+    label name k -> \(log : Log) -> k () { log | labels = V.pushBack log.labels name }
+    require p c name k ->
+      \(log : Log) -> k () { log | required = V.pushBack log.required (p, c, name) }
+    note name shown k -> \(log : Log) -> k () { log | notes = V.pushBack log.notes (name, shown) }
+    size u k -> \(log : Log) -> k n log
+
+verdict : (() -> () ! {Test, Abort | e}) -> Verdict ! e
+verdict act =
+  handle asserted act with
+    return v -> v
+    abort why k -> Failed ("aborted: " ++ why)
+
+asserted : (() -> () ! {Test | e}) -> Verdict ! e
+asserted act =
+  handle act () with
+    return u -> Passed
+    fail why k -> Failed why
+
+-- A failure as it is told: what failed, then each value the case named, a
+-- line each.
+@pub
+told : String -> Log -> String
+told why log = why ++ S.concatAll (V.toList (V.map line log.notes))
+
+line : (String, String) -> String
+line (name, shown) = "\n  " ++ name ++ " = " ++ shown

@@ -1,0 +1,130 @@
+-- The checker on properties that hold, that do not, and that are not worth
+-- much: what it says of each.
+
+use Std.Test (assertEq, assertTrue, failure)
+use Std.Test.Property (Gen, pick, between, vector)
+use Std.Collections.Map as M
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Std.String as S
+use Std.Bool (not)
+use Case (Case, assume, classify, cover, label, note, size)
+use Check (check, checkWith, checkAll, run, runAll, replay, standard, exhaustive, reportText, Settings, Ending)
+use Check.Ending.*
+
+-- What a failing check says.
+said : (() -> () ! {Test | e}) -> String ! e
+said act = case failure act of (failed, why) -> if failed then why else "it did not fail"
+
+numbers : () -> Vector Int ! Gen
+numbers u = vector 20 (\(w : ()) -> between 0 100)
+
+@test
+aPropertyThatHoldsPasses : () -> () ! Test
+aPropertyThatHoldsPasses u =
+  check (\(p : ()) ->
+    let xs = numbers () in assertEq (V.reverse (V.reverse xs)) xs "reversed twice")
+
+@test
+aFailureIsTheSmallestWithWhatItNamed : () -> () ! Test
+aFailureIsTheSmallestWithWhatItNamed u =
+  assertEq (said (\(v : ()) ->
+    check (\(p : ()) ->
+      let a = pick 100
+          b = pick 100
+          x = note "a" (showInt a)
+          y = note "b" (showInt b)
+      in assertTrue (a + b < 50) "small")))
+    "small: expected True, got False\n  a = 0\n  b = 50\n  after 1 cases, on draws #[0, 0, 50]"
+    "the failure"
+
+@test
+casesThatAreLeftAreNotCounted : () -> () ! Test
+casesThatAreLeftAreNotCounted u =
+  let r =
+        run standard (\(p : ()) ->
+          let n = pick 2
+              v = assume (n == 0)
+          in assertEq n 0 "left if not")
+      a = assertEq r.passed 100 "passed"
+      b = assertTrue (r.discarded > 50) "some left"
+  in assertEq r.ending Held "held"
+
+@test
+aPropertyAboutNothingGivesUp : () -> () ! Test
+aPropertyAboutNothingGivesUp u =
+  assertEq (said (\(v : ()) -> check (\(p : ()) -> assume False)))
+    "gave up: 1001 cases were not ones the property is about, and 0 were"
+    "gave up"
+
+@test
+labelsAreCounted : () -> () ! Test
+labelsAreCounted u =
+  let r =
+        runAll exhaustive (\(p : ()) ->
+          let n = pick 4
+              v = classify (n < 3) "small"
+          in classify (n == 3) "three")
+      a = assertEq (M.toList r.labels) (("small", 3) :: ("three", 1) :: Nil) "counted"
+  in assertEq (reportText r) "held of 4 cases\n  75% small\n  25% three" "as text"
+
+@test
+coverageThatIsMissedFails : () -> () ! Test
+coverageThatIsMissedFails u =
+  let a =
+        assertEq (said (\(v : ()) -> check (\(p : ()) -> cover 5 (pick 10 == 10) "never")))
+          "never: 0 of 100 cases, and 5 in 100 have to be"
+          "missed"
+      b = check (\(p : ()) -> cover 100 True "always")
+  in checkAll (\(p : ()) -> cover 25 (pick 4 == 0) "just met")
+
+@test
+anAbortFailsTheCase : () -> () ! Test
+anAbortFailsTheCase u =
+  assertEq (said (\(v : ()) ->
+    check (\(p : ()) ->
+      let i = pick 5
+          x = note "i" (showInt i)
+          y = arrayGet #[10; 20; 30] i
+      in ())))
+    "aborted: arrayGet: index 3 out of bounds (len 3)\n  i = 3\n  after 2 cases, on draws #[0, 3]"
+    "aborted"
+
+@test
+sizesGrowFromNothing : () -> () ! Test
+sizesGrowFromNothing u =
+  let r = run { standard | runs = 5, size = 3 } (\(p : ()) -> label (showInt (size ())))
+  in assertEq (M.toList r.labels) (("0", 2) :: ("1", 1) :: ("2", 1) :: ("3", 1) :: Nil) "0, 1, 2, 3, 0"
+
+@test
+aFailureReplays : () -> () ! Test
+aFailureReplays u =
+  let prop : () -> () ! {Gen, Case, Test}
+      prop p = assertTrue (size () + pick 100 < 50) "small"
+      a =
+        assertEq (said (\(v : ()) -> replay #[0, 50] prop))
+          "small: expected True, got False\n  on draws #[0, 50]"
+          "fails again"
+  in replay #[0, 49] prop
+
+@test
+everyCaseIsChecked : () -> () ! Test
+everyCaseIsChecked u =
+  let prop : () -> () ! {Gen, Case, Test}
+      prop p =
+        let a = pick 10
+            b = pick 10
+            c = pick 10
+        in assertTrue (not (a == 7 and b == 3 and c == 9)) "but one"
+      r = runAll exhaustive (\(p : ()) -> let a = pick 10 in label (showInt (pick (a + 1))))
+      x = assertEq r.passed 55 "every pair, once"
+  in assertEq (said (\(v : ()) -> checkAll prop))
+    "but one: expected True, got False\n  after 740 cases, on draws #[0, 7, 3, 9]"
+    "the one that fails"
+
+@test
+tooManyCasesToCheckSaysSo : () -> () ! Test
+tooManyCasesToCheckSaysSo u =
+  assertEq (runAll { exhaustive | runs = 50 } (\(p : ()) -> label (showInt (pick 51)))).ending
+    (GaveUp "gave up: there are more than 50 cases, too many to check every one")
+    "too many"
