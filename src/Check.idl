@@ -105,7 +105,7 @@ running c prop i t
   | t.held >= c.runs = reported t (coverage t)
   | t.left > c.runs * c.discards = reported t (GaveUp (gaveUp t))
   | otherwise =
-    case P.drawing (V.singleton (i % (c.size + 1))) True (seed (c.seed + i * 7919)) (sized prop) of
+    case P.drawing (V.singleton (i % (Std.Cmp.max 0 c.size + 1))) True (seed (c.seed + i * 7919)) (sized prop) of
       ((Passed, log), used) -> running c prop (i + 1) (tallied log t)
       ((Discarded, log), used) -> running c prop (i + 1) { t | left = t.left + 1 }
       ((Failed why, log), used) -> reported t (refuted c prop i used (told why log))

@@ -1,0 +1,49 @@
+-- The README's examples, so that what it says is what happens.
+
+use Std.Test (assertEq, failure)
+use Std.Bool (not)
+use Std.Collections.List as L
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use QuickCheck (Case, Gen, assume, check, checkAll, classify, cover, given, standard)
+use QuickCheck.Check (run, reportText)
+use QuickCheck.Fun (Fun, apply)
+use QuickCheck.Laws as Laws
+
+reversingAnAppend : () -> () ! Test
+reversingAnAppend u =
+  check (\p ->
+    let xs = (given "xs" : Vector Int)
+        ys = (given "ys" : Vector Int)
+    in assertEq (V.reverse (V.append xs ys)) (V.append (V.reverse xs) (V.reverse ys)) "reversed")
+
+@test
+theFirstExampleFailsAsItSays : () -> () ! Test
+theFirstExampleFailsAsItSays u =
+  assertEq (failure reversingAnAppend) (True, "reversed: expected #[1, 0], got #[0, 1]\n  xs = #[1]\n  ys = #[0]\n  after 3 cases, on draws #[2, 1, 0, 1, 0, 0, 1, 0, 0, 0]") "the failure"
+
+@test
+theCountsAreAsItSays : () -> () ! Test
+theCountsAreAsItSays u =
+  let r =
+        run standard (\p ->
+          let xs = (given "xs" : List Int)
+              a = cover 20 (L.length xs > 10) "long"
+          in classify (L.isEmpty xs) "empty")
+  in assertEq (reportText r) "held of 100 cases\n  26% long\n  19% empty" "the counts"
+
+@test
+deMorgan : () -> () ! Test
+deMorgan u =
+  checkAll (\p ->
+    let a = (given "a" : Bool)
+        b = (given "b" : Bool)
+    in assertEq (not (a and b)) (not a or not b) "not and")
+
+@test
+filteringGoesEitherWayRound : () -> () ! Test
+filteringGoesEitherWayRound u =
+  check (\p ->
+    let f = (given "f" : Fun Int Bool)
+        xs = (given "xs" : Vector Int)
+    in assertEq (V.filter (apply f) (V.reverse xs)) (V.reverse (V.filter (apply f) xs)) "filter")
