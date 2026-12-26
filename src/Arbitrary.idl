@@ -132,7 +132,7 @@ instance Arbitrary String where
 instance Arbitrary Ordering where
   arbitrary n = among Less #[Equal, Greater]
 
-instance Arbitrary a => Arbitrary b => Arbitrary (a, b) where
+instance (Arbitrary a, Arbitrary b) => Arbitrary (a, b) where
   arbitrary n = let x = arbitrary n in (x, arbitrary n)
   nearest k = only (\x y -> (x, y)) |> holding (nearest k) |> holding (nearest k)
 
@@ -141,7 +141,7 @@ instance Arbitrary a => Arbitrary (Maybe a) where
     | n <= 0 or pick 4 == 0 = Nothing
     | otherwise = Just (arbitrary (n / 2))
 
-instance Arbitrary e => Arbitrary a => Arbitrary (Result e a) where
+instance (Arbitrary e, Arbitrary a) => Arbitrary (Result e a) where
   arbitrary n
     | n <= 0 = ending results
     | pick 4 == 0 = Err (arbitrary (n / 2))
@@ -157,7 +157,7 @@ instance Arbitrary a => Arbitrary (List a) where
 instance Arbitrary a => Arbitrary (Array a) where
   arbitrary n = V.toArray (several n (\(u : ()) -> arbitrary (n / 2)))
 
-instance Arbitrary a => Arbitrary b => Arbitrary (Either a b) where
+instance (Arbitrary a, Arbitrary b) => Arbitrary (Either a b) where
   arbitrary n
     | n <= 0 = ending eithers
     | pick 2 == 0 = Left (arbitrary (n / 2))
@@ -166,16 +166,16 @@ instance Arbitrary a => Arbitrary b => Arbitrary (Either a b) where
 
 -- (A map's order and a hash map's hash are looked for, and not only taken
 -- from the type, where they are erased.)
-instance {auto o : Ord k} -> Arbitrary k => Arbitrary v => Arbitrary (MapBy k o v) where
+instance {auto o : Ord k} -> (Arbitrary k, Arbitrary v) => Arbitrary (MapBy k o v) where
   arbitrary n = mapOf n (\(u : ()) -> arbitrary (n / 2)) (\(u : ()) -> arbitrary (n / 2))
 
 instance {auto o : Ord a} -> Arbitrary a => Arbitrary (SetBy a o) where
   arbitrary n = setOf n (\(u : ()) -> arbitrary (n / 2))
 
-instance {auto h : Hash k} -> Arbitrary k => Arbitrary v => Arbitrary (HashMapBy k h v) where
+instance {auto h : Hash k} -> (Arbitrary k, Arbitrary v) => Arbitrary (HashMapBy k h v) where
   arbitrary n = hashMapOf n (\(u : ()) -> arbitrary (n / 2)) (\(u : ()) -> arbitrary (n / 2))
 
-instance PartialOrd a => Arbitrary a => Arbitrary (Tree a) where
+instance (PartialOrd a, Arbitrary a) => Arbitrary (Tree a) where
   arbitrary n = T.fromList (V.toList (several n (\(u : ()) -> arbitrary (n / 2))))
 
 counted : Int -> Nat
@@ -183,14 +183,14 @@ counted n
   | n <= 0 = Z
   | otherwise = S (counted (n - 1))
 
-results : {e a : Type} -> Arbitrary e => Arbitrary a => Vector (Way (Result e a))
+results : {e a : Type} -> (Arbitrary e, Arbitrary a) => Vector (Way (Result e a))
 results =
   #[
     Way 1 (\k -> only (\x -> Err x) |> holding (nearest k)) (\u -> Err (arbitrary 0)),
     Way 3 (\k -> only (\x -> Ok x) |> holding (nearest k)) (\u -> Ok (arbitrary 0))
   ]
 
-eithers : {a b : Type} -> Arbitrary a => Arbitrary b => Vector (Way (Either a b))
+eithers : {a b : Type} -> (Arbitrary a, Arbitrary b) => Vector (Way (Either a b))
 eithers =
   #[
     Way 1 (\k -> only (\x -> Left x) |> holding (nearest k)) (\u -> Left (arbitrary 0)),
