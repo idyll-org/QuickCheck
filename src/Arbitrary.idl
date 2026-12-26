@@ -60,10 +60,26 @@ givenFrom
   -> String
   -> (() -> a ! {Gen, Case | e})
   -> a ! {Gen, Case | e}
-givenFrom name item =
-  let x = item ()
-      u = note name (debug x)
-  in x
+givenFrom name item = drawnAs name item False
+
+-- (It calls itself, to no purpose of its own: the runtimes put a small
+-- definition that does not in the place of each call, and what Silo makes of
+-- a property then grows about nine times with every input, until there is no
+-- memory for it. When Glade's `cut::inline` keeps to a size, this can go.)
+@terminating
+drawnAs
+   : {a : Type}
+  -> {auto d : Debug a}
+  -> String
+  -> (() -> a ! {Gen, Case | e})
+  -> Bool
+  -> a ! {Gen, Case | e}
+drawnAs name item again
+  | again = drawnAs name item False
+  | otherwise =
+    let x = item ()
+        u = note name (debug x)
+    in x
 
 instance Arbitrary Int where
   arbitrary n = integer n
