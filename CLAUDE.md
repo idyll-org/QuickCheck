@@ -22,5 +22,5 @@ the default branch, once a pull request that sets that version has merged.
 It waits for `ci` to pass, makes the tag `vX.Y.Z`, and starts `release.yml`,
 which publishes it (`.github/release/checks.sh` says what is checked). Do not
 push a tag: sessions are refused, and the workflow is the way in. Start a
-release only when Chris has said yes to that version, and ask him first for
+release only when Chris has said yes to that version, and ask first for
 the first version that is not an alpha.

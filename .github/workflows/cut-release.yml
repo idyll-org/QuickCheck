@@ -18,7 +18,7 @@
 #
 # Agents: a release is published for everyone who installs or depends on this
 # repository, and its tag never moves. Start this only when Chris has said yes
-# to that version, and ask him first for the first version that is not an
+# to that version, and ask first for the first version that is not an
 # alpha.
 
 name: cut release
