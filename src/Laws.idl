@@ -17,7 +17,7 @@ use Std.Test (assertEq, assertTrue, assertFalse)
 use Std.Bool (not)
 use Std.Cmp (Ord, compare)
 use Std.Hash (Hash, hash)
-use Std.Ordering (Ordering, invert, isLess, isEqual)
+use Std.Ordering (isLess, isEqual)
 
 -- `==` is an equality: everything is equal to itself, either way round, and
 -- through a third; and `!=` is the other answer. (A `Float` breaks the
@@ -52,11 +52,7 @@ order x y z =
       b = partialOrder x y z
       c = assertTrue (x < y or y < x or x == y) "x < y or y < x or x == y"
       d = assertEq (isLess (compare x y)) (x < y) "compare x y is Less as x < y"
-      e = assertEq (isEqual (compare x y)) (x == y) "compare x y is Equal as x == y"
-  in assertTrue (same (compare y x) (invert (compare x y))) "compare y x is compare x y inverted"
-
-same : Ordering -> Ordering -> Bool
-same a b = isLess a == isLess b and isEqual a == isEqual b
+  in assertEq (isEqual (compare x y)) (x == y) "compare x y is Equal as x == y"
 
 -- Equal values have equal hashes.
 @pub

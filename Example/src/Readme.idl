@@ -30,7 +30,7 @@ theCountsAreAsItSays u =
           let xs = (given "xs" : List Int)
               a = cover 20 (L.length xs > 10) "long"
           in classify (L.isEmpty xs) "empty")
-  in assertEq (reportText r) "held of 100 cases\n  26% long\n  19% empty" "the counts"
+  in assertEq (reportText r) "held of 100 cases\n  31% long\n  19% empty" "the counts"
 
 @test
 deMorgan : () -> () ! Test

@@ -2,7 +2,8 @@
 
 use Std.Test (assertEq, assertTrue, failure)
 use Std.Test.Property (Gen, pick)
-use Std.Cmp (Ord)
+use Std.Cmp (Ord, compare)
+use Std.Ordering.Ordering.*
 use Std.Hash (Hash)
 use Std.Num.BigInt (BigInt)
 use Std.Num.BigInt as B
@@ -58,7 +59,7 @@ additionAndJoining u =
       e = check (\p -> Laws.idempotent L.sort (given "x"))
   in check (\p -> Laws.roundTrip Just (\(n : BigInt) -> B.fromString (display n)) (given "n"))
 
--- What is wrong with each of these is what its name says.
+-- Instances that each break one law, and keep those looked at before it.
 data Backwards = Backwards Int
 
 instance PartialEq Backwards where
@@ -72,6 +73,89 @@ instance PartialEq Reflexive where
 instance PartialOrd Reflexive where
   Reflexive x < Reflexive y = x <= y
 
+-- equal to its neighbours, and so to theirs, but they are not to each other
+data Near = Near Int
+
+instance PartialEq Near where
+  Near x == Near y = x - y < 2 and y - x < 2
+
+data NotEqual = NotEqual Int
+
+instance PartialEq NotEqual where
+  NotEqual x == NotEqual y = x == y
+  NotEqual x != NotEqual y = x < y
+
+-- paper, scissors, stone: each less than the next, round
+data Round = Round Int
+
+instance PartialEq Round where
+  Round x == Round y = x == y
+
+instance PartialOrd Round where
+  Round x < Round y = (y - x + 3) % 3 == 1
+
+data AtLeast = AtLeast Int
+
+instance PartialEq AtLeast where
+  AtLeast x == AtLeast y = x == y
+
+instance PartialOrd AtLeast where
+  AtLeast x < AtLeast y = x < y
+  AtLeast x >= AtLeast y = x > y
+
+data AtMost = AtMost Int
+
+instance PartialEq AtMost where
+  AtMost x == AtMost y = x == y
+
+instance PartialOrd AtMost where
+  AtMost x < AtMost y = x < y
+  AtMost x <= AtMost y = x < y
+
+data More = More Int
+
+instance PartialEq More where
+  More x == More y = x == y
+
+instance PartialOrd More where
+  More x < More y = x < y
+  More x > More y = x < y
+
+-- neither less than one another nor equal, if they are not the same
+data Apart = Apart Int
+
+instance PartialEq Apart where
+  Apart x == Apart y = x == y
+
+instance PartialOrd Apart where
+  Apart x < Apart y = False
+
+instance Ord Apart where
+
+data Upside = Upside Int
+
+instance PartialEq Upside where
+  Upside x == Upside y = x == y
+
+instance PartialOrd Upside where
+  Upside x < Upside y = x < y
+
+instance Ord Upside where
+  compare (Upside x) (Upside y) = compare y x
+
+data Unequal = Unequal Int
+
+instance PartialEq Unequal where
+  Unequal x == Unequal y = x == y
+
+instance PartialOrd Unequal where
+  Unequal x < Unequal y = x < y
+
+instance Ord Unequal where
+  compare (Unequal x) (Unequal y)
+    | x < y = Less
+    | otherwise = Greater
+
 data Unhashed = Unhashed Int Int
 
 instance PartialEq Unhashed where
@@ -81,7 +165,10 @@ instance Hash Unhashed where
   hash (Unhashed x a) = x + a
 
 wrong : (() -> () ! {Gen, Case, Test}) -> String
-wrong prop = case failure (\v -> check prop) of (failed, why) -> if failed then why else "held"
+wrong prop =
+  case failure (\v -> check prop) of
+    (True, why) -> why
+    (False, why) -> "held"
 
 says : String -> String -> () ! Test
 says why law = assertTrue (S.startsWith law why) why
@@ -109,3 +196,23 @@ aBrokenInstanceBreaksItsLaw u =
           Laws.identity (\x y -> x - y) 0 (given "x" : Int))) "the unit on the left"
       g = says (wrong (\p -> Laws.idempotent (\x -> x + 1) (given "x" : Int))) "done twice"
   in says (wrong (\p -> Laws.roundTrip (\x -> x) (\x -> x / 2) (given "x" : Int))) "there and back"
+
+three : {a : Type} -> (Int -> a) -> (a -> a -> a -> () ! Test) -> () -> () ! {Gen, Case, Test}
+three make law p =
+  let x = make (pick 3)
+      y = make (pick 3)
+      z = make (pick 3)
+  in law x y z
+
+@test
+eachLawOfOrderIsLookedAt : () -> () ! Test
+eachLawOfOrderIsLookedAt u =
+  let a = says (wrong (three Near Laws.equality)) "x == z where"
+      b = says (wrong (three NotEqual Laws.equality)) "x != y as"
+      c = says (wrong (three Round Laws.partialOrder)) "x < z where"
+      d = says (wrong (three More Laws.partialOrder)) "x > y as"
+      e = says (wrong (three AtMost Laws.partialOrder)) "x <= y as"
+      f = says (wrong (three AtLeast Laws.partialOrder)) "x >= y as"
+      g = says (wrong (three Apart Laws.order)) "x < y or y < x or x == y"
+      h = says (wrong (three Upside Laws.order)) "compare x y is Less as"
+  in says (wrong (three Unequal Laws.order)) "compare x y is Equal as"

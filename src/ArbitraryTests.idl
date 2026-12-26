@@ -132,3 +132,49 @@ suchThatHoldsOrLeavesTheCase u =
         run { standard | runs = 3 } (\(p : ()) ->
           let n = suchThat (\(w : ()) -> pick 100) (\n -> n > 100) in ())
   in assertEq r.passed 0 "never"
+
+-- How often each value turns up, in `n` of them.
+tally : {a : Type} -> {auto d : Debug a} -> Int -> (() -> a ! Gen) -> Map String Int
+tally n item =
+  V.foldl (\(m : Map String Int) (i : Int) ->
+    let x = debug (sample (i * 7919) item)
+    in M.insert x (M.getOr 0 x m + 1) m) M.empty (V.range 0 n)
+
+-- `kinds` of them, each about as often as any other.
+even : {a : Type} -> {auto d : Debug a} -> Int -> (() -> a ! Gen) -> String -> () ! Test
+even kinds item name =
+  let counts = tally (kinds * 200) item
+      a = assertEq (M.size counts) kinds name
+  in assertTrue (V.all (\n -> n > 140 and n < 260) (M.values counts)) "${name}: ${counts:?}"
+
+@test
+choicesAreEven : () -> () ! Test
+choicesAreEven u =
+  let xs = (#[1, 2, 3] : Vector Int)
+      a = even 6 (\v -> shuffled xs) "every order"
+      b = even 8 (\v -> someOf xs) "every part"
+      c = even 4 (\v -> among 0 #[1, 2, 3]) "one of four"
+      counts = tally 1000 (\v -> frequency (6, \w -> 0) #[(3, \w -> 1), (1, \w -> 2)])
+      d = assertTrue (near 600 (M.getOr 0 "0" counts)) "six in ten"
+      e = assertTrue (near 300 (M.getOr 0 "1" counts)) "three in ten"
+      f =
+        assertEq (M.toList (tally 300 (\v -> around 2)) |> L.map Std.Tuple.fst)
+          ("-1" :: "-2" :: "0" :: "1" :: "2" :: Nil) "either side of 0"
+  in assertEq (generated #[9223372036854775806, 1] (\v -> around 9223372036854775807))
+    (0 - 9223372036854775806) "as far as an Int goes"
+
+near : Int -> Int -> Bool
+near wanted n = n > wanted - 60 and n < wanted + 60
+
+-- What `n < 5` fails with, from each of fifty seeds.
+@test
+aNumberShrinksToTheLeastThatFails : () -> () ! Test
+aNumberShrinksToTheLeastThatFails u =
+  let found =
+        \(i : Int) ->
+          case failure (\v ->
+            checkWith { standard | seed = i * 104729 } (\p ->
+              let n = (given "n" : Int) in assertTrue (n < 5) "less")) of
+            (failed, why) -> why
+      least = V.filter (\i -> S.contains "n = 5\n" (found i)) (V.range 0 50)
+  in assertTrue (V.len least > 30) "${V.len least} of 50"

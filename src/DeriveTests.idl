@@ -42,6 +42,10 @@ aTypeItCannotMakeIsRefused u =
       e = assertEq (refused (weighing (E.Lit.Str "a" :: Nil) :: Nil)) badWeight "a weight of text"
       f =
         assertEq (refused (weighing (E.Lit.Int (0 - 1) :: Nil) :: Nil)) badWeight "a weight below 0"
+      h =
+        assertEq (refused (plain ":+:" Nil :: Nil))
+          ":+: is an operator, which a derive cannot write: write the instance by hand"
+          "an operator"
       g = assertEq (refused (weighing Nil :: Nil)) badWeight "a weight of nothing"
   in assertEq (refused (Ctor.Sig Nil "K" (apps (local "T") (local "Int" :: Nil)) :: Nil))
     "K makes only some of T's types, not any of them: write the instance by hand"

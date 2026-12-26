@@ -6,7 +6,7 @@
 -- it draws nothing but 0, which is what a failing case is made smaller
 -- towards.
 
-use Std.Test.Property (Gen, pick)
+use Std.Test.Property (Gen, char, pick)
 use Std.Num.Bits (shl)
 use Std.Collections.Map as M
 use Std.Collections.Map (Map)
@@ -15,7 +15,7 @@ use Std.Collections.Set (Set)
 use Std.Collections.Vector (Vector)
 use Std.Collections.Vector as V
 use Std.String as S
-use Std.Cmp (Ord)
+use Std.Cmp (Ord, max, min)
 use Std.Hash (Hash)
 use Std.Collections.HashMap as H
 use Std.Collections.HashMap (HashMap)
@@ -46,7 +46,7 @@ frequency (w, first) rest =
   in if k < positive w then first () else weighted first rest 0 (k - positive w)
 
 positive : Int -> Int
-positive w = if w < 0 then 0 else w
+positive w = max 0 w
 
 weight : {a : Type} -> (Int, () -> a ! e) -> Int
 weight (w, g) = positive w
@@ -78,7 +78,10 @@ suchThat item keep = trying 100 item keep
 trying : {a : Type} -> Int -> (() -> a ! {Gen, Case | e}) -> (a -> Bool) -> a ! {Gen, Case | e}
 trying left item keep
   | left <= 0 = discard ()
-  | otherwise = let x = item () in if keep x then x else trying (left - 1) item keep
+  | keep x = x
+  | otherwise = trying (left - 1) item keep
+  where
+    x = item ()
 
 -- ---------------------------------------------------------------------------
 -- Numbers
@@ -88,31 +91,38 @@ trying left item keep
 -- negative number to one nearer 0, and then to a positive one.
 @pub
 around : Int -> Int ! Gen
-around n = let size = pick (n + 1) in if size == 0 then 0 else signed size
+around n =
+  -- (one past the greatest `Int` is the least, and nothing is below that)
+  let size = pick (if n + 1 > n then n + 1 else n) in if size == 0 then 0 else signed size
 
 signed : Int -> Int ! Gen
 signed n
   | pick 2 == 1 = 0 - n
   | otherwise = n
 
--- Any `Int`, but mostly one within `n` of 0. One in twenty is at most one
--- away from a power of two or the negative of one, where widths run out;
--- one in twenty is the greatest, the least or -1; and one in twenty is from
--- the whole range.
+-- Any `Int`, but mostly one within `n` of 0. One in twenty is the greatest,
+-- the least or -1; one in twenty is at most one away from a power of two or
+-- the negative of one, where widths run out; and one in twenty is of any
+-- size, each number of digits about as likely as another.
 @pub
 integer : Int -> Int ! Gen
 integer n = integerOf 64 n
 
--- The same for an integer `width` bits wide, at most 64: a sized integer is
--- made of its low bits, so the -1 is an unsigned one's greatest.
+-- The same for an integer `width` bits wide, from 2 to 64: `toInt8
+-- (integerOf 8 n)`. What it makes may be wider than that (`n` is, or a power
+-- of two), and the low bits are what is meant: so an unsigned one's greatest
+-- is made of the -1.
+--
+-- (The last kind is the one that shrinks best. A draw that is too big for
+-- where it is asked for is taken as the greatest that is not, so a case with
+-- some of its draws taken out often finds itself there.)
 @pub
 integerOf : Int -> Int -> Int ! Gen
 integerOf width n
   | kind < 17 = around n
-  | kind == 17 = signed (shl 1 (pick width) + among 0 #[0 - 1, 1])
-  | kind == 18 = let half = shl 1 (width - 1) in among (half - 1) #[0 - half, 0 - 1]
-  | width <= 32 = pick (shl 1 width)
-  | otherwise = shl (pick 4294967296) 32 + pick 4294967296
+  | kind == 17 = let half = shl 1 (width - 1) in among (half - 1) #[0 - half, 0 - 1]
+  | kind == 18 = signed (shl 1 (pick width) + among 0 #[0 - 1, 1])
+  | otherwise = signed (pick (shl 1 (1 + pick (min 62 width))))
   where
     kind = pick 20
 
@@ -240,6 +250,21 @@ setOf n item = Set.fromVec (several n item)
 -- ---------------------------------------------------------------------------
 -- Text
 -- ---------------------------------------------------------------------------
+
+-- Any character but a surrogate, which is none. Most are printed ones of
+-- ASCII; one in ten is any of the first 55,296 (the control characters, and
+-- most of what is written in the world), one in ten any after the
+-- surrogates, and one in ten one that code forgets: a quote, a newline, an
+-- accent that joins what is before it, a space with no width, an emoji.
+@pub
+character : () -> Char ! Gen
+character u
+  | kind == 6 = charFromCode (pick 55296)
+  | kind == 7 = charFromCode (57344 + pick 1056768)
+  | kind == 8 = charFromCode (among 34 #[10, 0, 9, 13, 92, 36, 769, 8203, 65279, 223, 128512])
+  | otherwise = char ()
+  where
+    kind = pick 10
 
 -- Text of what `item` makes, about half of `n` characters.
 @pub

@@ -21,7 +21,7 @@ use Std.Test (failWith, failure)
 use Std.Test.Property as P
 use Std.Test.Property (Gen, pick)
 use Std.Random (seed)
-use Std.Cmp (comparing, reversed)
+use Std.Cmp (clamp, comparing, max, reversed)
 use Std.Num.Int (compare)
 use Std.Sort (sortVectorBy)
 use Std.Tuple (fst, snd)
@@ -36,13 +36,18 @@ use Case.Verdict.*
 -- How a property is checked: how many cases have to pass, the number they
 -- are made from, how many smaller cases may be tried once one has failed,
 -- how big a case's values may get (at most 1000), and how many cases may be
--- left (`discard`) for each that passes.
+-- left (`discard`) for each that passes. (Of a number that makes no sense,
+-- the nearest that does is used: at least one case, of size 0.)
 @pub
 record Settings = { runs : Int, seed : Int, shrinks : Int, size : Int, discards : Int }
 
 @pub
 standard : Settings
 standard = Settings { runs = 100, seed = 20261226, shrinks = 2000, size = 40, discards = 10 }
+
+sensible : Settings -> Settings
+sensible c =
+  { c | runs = max 1 c.runs, size = clamp 0 mostSize c.size, discards = max 0 c.discards }
 
 -- What checking a property came to: how many cases passed, how many were
 -- left, how many had each label, and how it ended.
@@ -77,10 +82,16 @@ settled r =
     Uncovered why -> failWith why
 
 -- `prop`, checked on the one case that draws `draws`: what a failure said
--- it failed on. Draws past the end of them are 0.
+-- it failed on. Draws past the end of them are 0. If that case is one the
+-- property leaves, the test fails too, since nothing was checked.
 @pub
 replay : Vector Int -> (() -> () ! {Gen, Case, Test, Abort | e}) -> () ! {Test | e}
-replay draws prop = P.replay draws (alone prop)
+replay draws prop =
+  P.replay draws (\u ->
+    case sized prop () of
+      (Failed why, log) -> failWith (told why log)
+      (Discarded, log) -> failWith (told "this case is not one the property is about" log)
+      (Passed, log) -> ())
 
 -- ---------------------------------------------------------------------------
 -- Many cases
@@ -90,7 +101,7 @@ replay draws prop = P.replay draws (alone prop)
 -- fails and nothing is printed.
 @pub
 run : Settings -> (() -> () ! {Gen, Case, Test, Abort | e}) -> Report ! e
-run c prop = running c prop 0 nothingYet
+run c prop = running (sensible c) prop 0 nothingYet
 
 -- What the cases so far came to: how many passed and were left, and the
 -- labels and the coverage asked for, with how many passed cases had each.
@@ -105,7 +116,7 @@ running c prop i t
   | t.held >= c.runs = reported t (coverage t)
   | t.left > c.runs * c.discards = reported t (GaveUp (gaveUp t))
   | otherwise =
-    case P.drawing (V.singleton (i % (Std.Cmp.max 0 c.size + 1))) True (seed (c.seed + i * 7919)) (sized prop) of
+    case P.drawing (V.singleton (i % (c.size + 1))) True (seed (c.seed + i * 7919)) (sized prop) of
       ((Passed, log), used) -> running c prop (i + 1) (tallied log t)
       ((Discarded, log), used) -> running c prop (i + 1) { t | left = t.left + 1 }
       ((Failed why, log), used) -> reported t (refuted c prop i used (told why log))
@@ -143,22 +154,31 @@ refuted c prop i draws why =
 reported : Tally -> Ending -> Report
 reported t ending = Report { passed = t.held, discarded = t.left, labels = t.named, ending }
 
--- `t` with one more case that passed, and said `log`.
+-- `t` with one more case that passed, and said `log`. A case counts once
+-- under a name however often it gave it, and is covered if any of the times
+-- it asked was; of two percentages asked for, the greater is kept.
 tallied : Log -> Tally -> Tally
 tallied log t =
-  Tally {
+  let names = V.foldl (\m name -> M.insert name 1 m) (M.empty : Map String Int) log.labels
+      asked = V.foldl askedOf (M.empty : Map String (Int, Int)) log.required
+  in Tally {
     held = t.held + 1,
     left = t.left,
-    named = V.foldl counted t.named log.labels,
-    covered = V.foldl coveredBy t.covered log.required
+    named = V.foldl addCount t.named (M.toVec names),
+    covered = V.foldl addCover t.covered (M.toVec asked)
   }
 
-counted : Map String Int -> String -> Map String Int
-counted m name = M.insert name (M.getOr 0 name m + 1) m
+askedOf : Map String (Int, Int) -> (Int, Bool, String) -> Map String (Int, Int)
+askedOf m (percent, hit, name) =
+  case M.getOr (percent, 0) name m of
+    (p, n) -> M.insert name (max p percent, if hit then 1 else n) m
 
-coveredBy : Map String (Int, Int) -> (Int, Bool, String) -> Map String (Int, Int)
-coveredBy m (percent, hit, name) =
-  case M.getOr (percent, 0) name m of (p, n) -> M.insert name (percent, if hit then n + 1 else n) m
+addCount : Map String Int -> (String, Int) -> Map String Int
+addCount m (name, n) = M.insert name (M.getOr 0 name m + n) m
+
+addCover : Map String (Int, Int) -> (String, Int, Int) -> Map String (Int, Int)
+addCover m (name, percent, n) =
+  case M.getOr (percent, 0) name m of (p, before) -> M.insert name (max p percent, before + n) m
 
 gaveUp : Tally -> String
 gaveUp t = "gave up: ${t.left} cases were not ones the property is about, and ${t.held} were"
@@ -200,7 +220,7 @@ checkAllWith c prop = settled (runAll c prop)
 -- cases.
 @pub
 runAll : Settings -> (() -> () ! {Gen, Case, Test, Abort | e}) -> Report ! e
-runAll c prop = enumerating c prop (V.singleton c.size) nothingYet
+runAll c prop = let c2 = sensible c in enumerating c2 prop (V.singleton c2.size) nothingYet
 
 @terminating
 enumerating
@@ -220,7 +240,7 @@ enumerating c prop draws t
         let t2 = if v == Passed then tallied log t else { t | left = t.left + 1 }
         in case following used (V.len used - 1) of
           Just next -> enumerating c prop next t2
-          Nothing -> reported t2 (coverage t2)
+          Nothing -> reported t2 (if t2.held == 0 then GaveUp (gaveUp t2) else coverage t2)
 
 -- The draws after `used` in order, the last of them that can be one more
 -- being it; none after the last. (The first draw, the size, stays.)

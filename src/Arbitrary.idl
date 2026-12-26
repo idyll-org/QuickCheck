@@ -16,10 +16,11 @@
 -- at half its size, so a type that holds itself comes to an end; at 0 a
 -- collection is empty.
 
-use Std.Test.Property (Gen, pick, anyChar, bool)
+use Std.Test.Property (Gen, pick, bool, generated)
 use Std.Cmp (Ord)
 use Std.Hash (Hash)
 use Std.Either (Either)
+use Std.Either.Either.*
 use Std.Num.BigInt (BigInt)
 use Std.Num.Nat (Nat)
 use Std.Num.Nat.Nat.*
@@ -28,16 +29,23 @@ use Std.Ordering.Ordering.*
 use Std.Collections.HashMap (HashMapBy)
 use Std.Collections.Map (MapBy)
 use Std.Collections.Set (SetBy)
+use Std.Maybe as M
 use Std.Collections.Tree (Tree)
 use Std.Collections.Tree as T
 use Std.Collections.Vector (Vector)
 use Std.Collections.Vector as V
 use Case (Case, note, size)
-use Generators (integer, integerOf, around, float, several, among, textOf, mapOf, hashMapOf, setOf)
+use Generators (frequency, character, integer, integerOf, around, float, several, among, textOf, mapOf, hashMapOf, setOf)
 
+--
+-- `nearest k` is for a type that holds others: a value no more than `k`
+-- types deep, if the type has one. An instance by hand can leave it out,
+-- and then it is what `arbitrary 0` makes of draws of 0, at any depth.
 @pub
 trait Arbitrary (a : Type) where
   arbitrary : Int -> a ! Gen
+  nearest : Int -> Maybe a
+  nearest k = Just (generated V.empty (\u -> arbitrary 0))
 
 -- A value of the type wanted, called `name` in what a failure says.
 @pub
@@ -100,16 +108,17 @@ instance Arbitrary () where
   arbitrary n = ()
 
 instance Arbitrary Char where
-  arbitrary n = anyChar ()
+  arbitrary n = character ()
 
 instance Arbitrary String where
-  arbitrary n = textOf n (\(u : ()) -> anyChar ())
+  arbitrary n = textOf n (\(u : ()) -> character ())
 
 instance Arbitrary Ordering where
   arbitrary n = among Less #[Equal, Greater]
 
 instance Arbitrary a => Arbitrary b => Arbitrary (a, b) where
   arbitrary n = let x = arbitrary n in (x, arbitrary n)
+  nearest k = only (\x y -> (x, y)) |> holding (nearest k) |> holding (nearest k)
 
 instance Arbitrary a => Arbitrary (Maybe a) where
   arbitrary n
@@ -118,8 +127,10 @@ instance Arbitrary a => Arbitrary (Maybe a) where
 
 instance Arbitrary e => Arbitrary a => Arbitrary (Result e a) where
   arbitrary n
+    | n <= 0 = ending results
     | pick 4 == 0 = Err (arbitrary (n / 2))
     | otherwise = Ok (arbitrary (n / 2))
+  nearest k = soonest results k
 
 instance Arbitrary a => Arbitrary (Vector a) where
   arbitrary n = several n (\(u : ()) -> arbitrary (n / 2))
@@ -132,8 +143,10 @@ instance Arbitrary a => Arbitrary (Array a) where
 
 instance Arbitrary a => Arbitrary b => Arbitrary (Either a b) where
   arbitrary n
-    | pick 2 == 0 = Either.Left (arbitrary (n / 2))
-    | otherwise = Either.Right (arbitrary (n / 2))
+    | n <= 0 = ending eithers
+    | pick 2 == 0 = Left (arbitrary (n / 2))
+    | otherwise = Right (arbitrary (n / 2))
+  nearest k = soonest eithers k
 
 -- (A map's order and a hash map's hash are looked for, and not only taken
 -- from the type, where they are erased.)
@@ -153,3 +166,77 @@ counted : Int -> Nat
 counted n
   | n <= 0 = Z
   | otherwise = S (counted (n - 1))
+
+results : {e a : Type} -> Arbitrary e => Arbitrary a => Vector (Way (Result e a))
+results =
+  #[
+    Way 1 (\k -> only (\x -> Err x) |> holding (nearest k)) (\u -> Err (arbitrary 0)),
+    Way 3 (\k -> only (\x -> Ok x) |> holding (nearest k)) (\u -> Ok (arbitrary 0))
+  ]
+
+eithers : {a b : Type} -> Arbitrary a => Arbitrary b => Vector (Way (Either a b))
+eithers =
+  #[
+    Way 1 (\k -> only (\x -> Left x) |> holding (nearest k)) (\u -> Left (arbitrary 0)),
+    Way 1 (\k -> only (\x -> Right x) |> holding (nearest k)) (\u -> Right (arbitrary 0))
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Coming to an end
+-- ---------------------------------------------------------------------------
+--
+-- At size 0 a type that holds others has to be made in a way that ends, and
+-- which of its constructors do can hang on types declared elsewhere:
+--
+--   data Expr = Block Stmt | Const Lit
+--   data Stmt = Eval Expr | Print Lit
+--
+-- So each way of making a value says whether it can be done within a depth,
+-- by asking the types of its fields, and at size 0 only the ways that can be
+-- done within the least depth are taken. A field then has a lesser least
+-- depth than what holds it, so it ends. This is what `@derive(Arbitrary)`
+-- writes.
+
+-- A way to make an `a`: how often it is taken, the value it makes within a
+-- depth, if there is one, and making one at size 0.
+@pub
+data Way a = Way Int (Int -> Maybe a) (() -> a ! Gen)
+
+use Way.*
+
+-- What one of `ways` makes, of those that end soonest.
+@pub
+ending : {a : Type} -> Vector (Way a) -> a ! Gen
+ending ways = endingWithin ways 0
+
+-- (No type anyone writes has its nearest value deeper than this. One with no
+-- values at all gets here, and goes on for ever, as it must.)
+deepest : Int
+deepest = 12
+
+@terminating
+endingWithin : {a : Type} -> Vector (Way a) -> Int -> a ! Gen
+endingWithin ways k =
+  let ready = if k > deepest then ways else V.filter (\(Way w near make) -> M.isJust (near k)) ways
+  in case V.get ready 0 of
+    Just first -> frequency (choice first) (V.map choice (V.drop ready 1))
+    Nothing -> endingWithin ways (k + 1)
+
+choice : {a : Type} -> Way a -> (Int, () -> a ! Gen)
+choice (Way w near make) = (w, make)
+
+-- The value that the first of `ways` that can makes within `k`.
+@pub
+soonest : {a : Type} -> Vector (Way a) -> Int -> Maybe a
+soonest ways k =
+  V.foldl (\found (Way w near make) -> if M.isJust found then found else near k) Nothing ways
+
+-- `only f |> holding x |> holding y` is `f x y`, if there is an `x` and a `y`.
+@pub
+only : {a : Type} -> a -> Maybe a
+only x = Just x
+
+@pub
+holding : {a b : Type} -> Maybe a -> Maybe (a -> b) -> Maybe b
+holding (Just x) (Just f) = Just (f x)
+holding x f = Nothing

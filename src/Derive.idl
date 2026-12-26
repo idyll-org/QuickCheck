@@ -7,10 +7,10 @@
 --
 -- Any of the constructors, each as often as its `@weight` says (1 where it
 -- has none; one of weight 0 is never made), and each field any value of its
--- type. A field of a type that may hold this one is made at half the size,
--- or less where a constructor has more than two of them, and at size 0 only
--- the constructors that come soonest to an end are made. So a value of size
--- `n` holds about `n` others, and one made of draws of 0 ends.
+-- type. A constructor's fields share its size between them, all but numbers
+-- and text, so that a value of size `n` holds about `n` others at most; and
+-- at size 0 only the constructors that come soonest to an end are made,
+-- whatever types they go through (see `Arbitrary`, "Coming to an end").
 --
 -- A failing case shrinks towards the constructor nearest an end, and of
 -- those the first declared: put the simplest first.
@@ -23,23 +23,22 @@ use Std.Cmp (comparing)
 use Std.Num.Int (compare)
 use Std.String as S
 
--- How soon a constructor comes to an end: `Now` where its fields are
--- numbers, text and the type's parameters; `Soon` where a field is of
--- another type; `Within` where one holds the type itself inside another
--- (`List Expr`, which may be empty); `Never` where one is the type itself.
+-- What a constructor's fields are: `Plain`, all numbers and text, or none;
+-- `Others`, of other types too; `Within`, one holds the type itself inside
+-- another (`List Expr`, which may be empty); `Itself`, one is the type.
 @derive(PartialEq)
-data Reach = Now | Soon | Within | Never
+data Fields = Plain | Others | Within | Itself
 
-use Reach.*
+use Fields.*
 
-distance : Reach -> Int
-distance Now = 0
-distance Soon = 1
-distance Within = 2
-distance Never = 3
+rank : Fields -> Int
+rank Plain = 0
+rank Others = 1
+rank Within = 2
+rank Itself = 3
 
--- A constructor to make: its reach, how often, its name and its fields.
-record Making = { reach : Reach, weight : Int, name : String, fields : List Term }
+-- A constructor to make.
+record Making = { kind : Fields, weight : Int, name : String, fields : List Term }
 
 @pub
 @derive_macro(Arbitrary)
@@ -51,16 +50,15 @@ deriveArbitrary d =
       makings =
         all
           |> L.filter (\(m : Making) -> m.weight > 0)
-          |> L.sortBy (comparing (\(m : Making) -> distance m.reach) compare)
+          |> L.sortBy (comparing (\(m : Making) -> rank m.kind) compare)
   in case makings of
     Nil -> fail "${name} has no constructor to make"
     m :: rest
-      | m.reach == Never ->
+      | m.kind == Itself ->
         fail "every constructor of ${name} holds a ${name}, so there is none to begin with"
       | otherwise ->
-        let soonest = L.filter (\(o : Making) -> o.reach == m.reach) makings
-            apart = "--" ++ S.repeat " " (numberOf (fresh "arbitrary")) ++ "\n"
-        in Decl.Source (apart ++ instanceText name (E.dataParams d) params makings soonest) :: Nil
+        let apart = "--" ++ S.repeat " " (numberOf (fresh "arbitrary")) ++ "\n"
+        in Decl.Source (apart ++ instanceText name (E.dataParams d) params makings) :: Nil
 
 -- The number `fresh` put on the end of a name. Idyll names an instance by
 -- where it is in its text, and each derive's text is its own, so two of
@@ -89,8 +87,9 @@ making d c =
       fields = E.ctorFields c
       u = L.forEach (refuseFunction name) fields
       v = refuseIndexed d c
+      w = refuseOperator name
   in Making {
-    reach = furthest (L.map (reachOf (E.dataName d) (paramNames (E.dataParams d))) fields),
+    kind = hardest (L.map (kindOf (E.dataName d)) fields),
     weight = weightOf name (E.attrsNamed "weight" (E.ctorAttrs c)),
     name,
     fields
@@ -100,6 +99,13 @@ refuseFunction : String -> Term -> () ! Elab
 refuseFunction name (Term.Pi b i g dom cod) =
   failAt name "${name} holds a function, which has no Arbitrary: QuickCheck's Fun is one that has"
 refuseFunction name t = ()
+
+-- (Idyll has no way to write an operator under its type, `T.(:+:)`.)
+refuseOperator : String -> () ! Elab
+refuseOperator name
+  | L.all isWordChar (S.chars name) = ()
+  | otherwise =
+    failAt name "${name} is an operator, which a derive cannot write: write the instance by hand"
 
 -- A constructor given by its whole type has to make the type at its
 -- parameters, `T a`: a value of `Vec (S n) a` is not any `Vec m a`.
@@ -121,15 +127,15 @@ weightOf name ((E.Lit.Int n :: Nil) :: Nil)
   | n >= 0 = n
 weightOf name other = failAt name "a weight is one number, 0 or more: @weight(3)"
 
-reachOf : String -> List String -> Term -> Reach
-reachOf name params t
-  | headOf t == name = Never
+kindOf : String -> Term -> Fields
+kindOf name t
+  | headOf t == name = Itself
   | L.any (\w -> w == name) (wordsOf (renderTerm t)) = Within
-  | L.all (\w -> S.isEmpty w or isPlain params w) (wordsOf (renderTerm t)) = Now
-  | otherwise = Soon
+  | L.all (\w -> S.isEmpty w or isPlain w) (wordsOf (renderTerm t)) = Plain
+  | otherwise = Others
 
-furthest : List Reach -> Reach
-furthest rs = L.foldl (\a b -> if distance a < distance b then b else a) Now rs
+hardest : List Fields -> Fields
+hardest fs = L.foldl (\a b -> if rank a < rank b then b else a) Plain fs
 
 -- The type a field's type is, less what it is applied to.
 @terminating
@@ -138,10 +144,11 @@ headOf (Term.App f x) = headOf f
 headOf (Term.Var n) = E.renderName n
 headOf t = ""
 
-isPlain : List String -> String -> Bool
-isPlain params w =
-  L.any (\p -> p == w) params or L.any (\p ->
-    p == w) (S.split " " "Int Int8 Int16 Int32 UInt8 UInt16 UInt32 UInt64 Float Float32 BigInt Nat Bool Char String")
+isPlain : String -> Bool
+isPlain w =
+  "Int Int8 Int16 Int32 UInt8 UInt16 UInt32 UInt64 Float Float32 BigInt Nat Bool Char String"
+    |> S.split " "
+    |> L.any (\p -> p == w)
 
 -- The names in some source text.
 wordsOf : String -> List String
@@ -154,44 +161,74 @@ isWordChar c =
 
 -- --- what is written ---------------------------------------------------------
 
-instanceText : String -> List Param -> List String -> List Making -> List Making -> String
-instanceText name params wanted all soonest =
-  let used = L.concatMap (\(m : Making) -> L.concatMap (\t -> wordsOf (renderTerm t)) m.fields) all
+-- The names it binds have a `'` in them, which keeps them from being those
+-- of the type's own parameters.
+instanceText : String -> List Param -> List String -> List Making -> String
+instanceText name params wanted ms =
+  let used = L.concatMap (\(m : Making) -> L.concatMap (\t -> wordsOf (renderTerm t)) m.fields) ms
       needs = L.filter (\p -> L.any (\w -> w == p) used) wanted
       needText = S.concatAll (L.map (\p -> "QuickCheck.Arbitrary.Arbitrary " ++ p ++ " => ") needs)
       target = S.unwords (name :: paramNames params)
+      ways = "#[" ++ S.join ", " (L.map (way name) ms) ++ "]"
+      -- where some have nothing to end, those end soonest, and there is
+      -- nothing to ask
+      plain = L.filter (\(m : Making) -> m.kind == Plain) ms
+      atZero =
+        case plain of
+          Nil -> "QuickCheck.Arbitrary.ending " ++ ways
+          _ -> choice name "0" plain
   in "instance " ++ needText ++ "QuickCheck.Arbitrary.Arbitrary (" ++ target ++ ") where\n"
-    ++ "  arbitrary n\n"
-    ++ "    | n <= 0 = " ++ choice name soonest ++ "\n"
-    ++ "    | otherwise = " ++ choice name all ++ "\n"
+    ++ "  arbitrary size'n\n"
+    ++ "    | size'n <= 0 = " ++ atZero ++ "\n"
+    ++ "    | otherwise = " ++ choice name "size'n" ms ++ "\n"
+    ++ "  nearest depth'k\n"
+    ++ "    | depth'k <= 0 = Nothing\n"
+    ++ "    | otherwise = QuickCheck.Arbitrary.soonest " ++ ways ++ " (depth'k - 1)\n"
+
+-- A constructor as a `Way`.
+way : String -> Making -> String
+way name m =
+  let xs = named 0 m.fields
+      from =
+        \(x : String) -> " |> QuickCheck.Arbitrary.holding (QuickCheck.Arbitrary.nearest within'k)"
+  in "QuickCheck.Arbitrary.Way.Way " ++ showInt m.weight
+    ++ " (\\within'k -> QuickCheck.Arbitrary.only (" ++ S.concatAll (L.map (\x ->
+      "\\" ++ x ++ " -> ") xs)
+    ++ S.unwords ((name ++ "." ++ m.name) :: xs) ++ ")" ++ S.concatAll (L.map from xs) ++ ")"
+    ++ " (\\unit'u -> " ++ made name "0" m ++ ")"
+
+named : Int -> List Term -> List String
+named i Nil = Nil
+named i (t :: rest) = ("field'" ++ showInt i) :: named (i + 1) rest
 
 -- One of `ms`, by weight: `let k = pick 4 in if k < 1 then .. else ..`.
-choice : String -> List Making -> String
-choice name ms =
+choice : String -> String -> List Making -> String
+choice name size ms =
   case ms of
-    m :: Nil -> made name m
+    m :: Nil -> made name size m
     _ ->
-      "(let { k'arbitrary = Std.Test.Property.pick " ++ showInt (L.sum (L.map (\(m : Making) ->
-        m.weight) ms))
-        ++ " } in " ++ chosen name 0 ms ++ ")"
+      let total = L.sum (L.map (\(m : Making) -> m.weight) ms)
+      in "(let { drawn'k = Std.Test.Property.pick " ++ showInt total ++ " } in "
+        ++ chosen name size 0 ms ++ ")"
 
 @terminating
-chosen : String -> Int -> List Making -> String
-chosen name before Nil = "()"
-chosen name before (m :: Nil) = made name m
-chosen name before (m :: rest) =
+chosen : String -> String -> Int -> List Making -> String
+chosen name size before Nil = "()"
+chosen name size before (m :: Nil) = made name size m
+chosen name size before (m :: rest) =
   let below = before + m.weight
-  in "if k'arbitrary < " ++ showInt below ++ " then " ++ made name m ++ " else " ++ chosen name below rest
+  in "if drawn'k < " ++ showInt below ++ " then " ++ made name size m ++ " else "
+    ++ chosen name size below rest
 
--- A constructor and its fields: a number or text at the size it is given,
--- anything else at a share of it.
-made : String -> Making -> String
-made name m =
-  let own = L.length (L.filter (\t -> headOf t == name) m.fields)
-      share = if own < 3 then 2 else own
+-- A constructor and its fields: numbers and text at the size it is given,
+-- the rest at a share of it.
+made : String -> String -> Making -> String
+made name size m =
+  let sharing = L.length (L.filter (\t -> kindOf name t != Plain) m.fields)
+      share = if sharing < 2 then 2 else sharing
       field =
         \(t : Term) ->
-          if reachOf name Nil t == Now
-            then " (QuickCheck.Arbitrary.arbitrary n)"
-            else " (QuickCheck.Arbitrary.arbitrary (n / " ++ showInt share ++ "))"
+          if kindOf name t == Plain
+            then " (QuickCheck.Arbitrary.arbitrary " ++ size ++ ")"
+            else " (QuickCheck.Arbitrary.arbitrary (" ++ size ++ " / " ++ showInt share ++ "))"
   in "(" ++ name ++ "." ++ m.name ++ S.concatAll (L.map field m.fields) ++ ")"

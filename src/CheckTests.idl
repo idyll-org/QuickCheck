@@ -8,13 +8,18 @@ use Std.Collections.Vector (Vector)
 use Std.Collections.Vector as V
 use Std.String as S
 use Std.Bool (not)
+use Std.Collections.List as L
 use Case (Case, assume, classify, cover, label, note, size)
+use Arbitrary (given)
 use Check (check, checkWith, checkAll, run, runAll, replay, standard, exhaustive, reportText, Settings, Ending)
 use Check.Ending.*
 
 -- What a failing check says.
 said : (() -> () ! {Test | e}) -> String ! e
-said act = case failure act of (failed, why) -> if failed then why else "it did not fail"
+said act =
+  case failure act of
+    (True, why) -> why
+    (False, why) -> "it did not fail"
 
 numbers : () -> Vector Int ! Gen
 numbers u = vector 20 (\(w : ()) -> between 0 100)
@@ -128,3 +133,82 @@ tooManyCasesToCheckSaysSo u =
   assertEq (runAll { exhaustive | runs = 50 } (\(p : ()) -> label (showInt (pick 51)))).ending
     (GaveUp "gave up: there are more than 50 cases, too many to check every one")
     "too many"
+
+@test
+everyCaseLeftIsNothingChecked : () -> () ! Test
+everyCaseLeftIsNothingChecked u =
+  let a =
+        assertEq (said (\v -> checkAll (\p -> let n = pick 5 in assume False)))
+          "gave up: 5 cases were not ones the property is about, and 0 were"
+          "every one left"
+      b =
+        assertEq (said (\v -> replay #[0, 1] (\p -> assume (pick 2 == 0))))
+          "this case is not one the property is about\n  on draws #[0, 1]"
+          "the one replayed"
+  in replay #[0, 0] (\p -> assume (pick 2 == 0))
+
+@test
+aCaseCountsOnceUnderAName : () -> () ! Test
+aCaseCountsOnceUnderAName u =
+  let twice =
+        \(p : ()) ->
+          let a = cover 50 (pick 4 == 0) "one in four"
+              b = cover 1 (pick 4 == 0) "one in four"
+              c = label "every"
+          in label "every"
+      r = runAll exhaustive twice
+      a = assertEq (M.getOr 0 "every" r.labels) 16 "a label"
+      b = assertEq (M.getOr 0 "one in four" r.labels) 7 "either time"
+  in assertEq r.ending (Uncovered "one in four: 7 of 16 cases, and 50 in 100 have to be") "the greater asked for"
+
+@test
+settingsThatMakeNoSenseAreMadeTo : () -> () ! Test
+settingsThatMakeNoSenseAreMadeTo u =
+  let odd = Settings { runs = 0 - 3, seed = 0, shrinks = 0 - 1, size = 0 - 5, discards = 0 - 1 }
+      sizes = \(p : ()) -> label (showInt (size ()))
+      a = assertEq (M.toList (run odd sizes).labels) (("0", 1) :: Nil) "one case of size 0"
+      b =
+        assertEq (M.toList (runAll { odd | size = 5000 } sizes).labels) (("1000", 1) :: Nil) "the greatest size"
+      c = assertEq (run odd sizes).ending Held "held"
+      d =
+        assertTrue (failedAt (run odd (\p -> assertTrue False "no")).ending) "and a failure is one"
+  in assertEq (run odd (\p -> cover 50 False "never")).ending
+    (Uncovered "never: 0 of 1 cases, and 50 in 100 have to be")
+    "not covered"
+
+failedAt : Ending -> Bool
+failedAt (Refuted why) = True
+failedAt e = False
+
+-- The draws a failure names.
+drawsOf : String -> Vector Int
+drawsOf why =
+  case S.split "on draws #[" why of
+    before :: rest :: Nil ->
+      rest |> S.split "]" |> L.concatMap (S.split ", ") |> L.filterMap S.toInt |> V.fromList
+    parts -> V.empty
+
+firstLine : String -> Maybe String
+firstLine why = L.head (S.lines why)
+
+@test
+theDrawsAFailureNamesReplayIt : () -> () ! Test
+theDrawsAFailureNamesReplayIt u =
+  let prop =
+        \(p : ()) ->
+          let xs = (given "xs" : Vector Int)
+              n = (given "n" : Int8)
+          in assertTrue (V.len xs < 3 or n == 0) "small"
+      few =
+        \(p : ()) ->
+          let a = pick 9
+              b = pick 9
+          in assertTrue (a * b < 40) "less than 40"
+      same =
+        \(why : String) (again : String) ->
+          let a = assertTrue (V.len (drawsOf why) > 0) why
+          in assertEq (firstLine again) (firstLine why) "the same failure"
+      one = said (\v -> check prop)
+      a = same one (said (\v -> replay (drawsOf one) prop))
+      two = said (\v -> checkAll few)
+  in same two (said (\v -> replay (drawsOf two) few))

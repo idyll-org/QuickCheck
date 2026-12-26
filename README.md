@@ -18,8 +18,7 @@ reversingAnAppend u =
     in assertEq (V.reverse (V.append xs ys)) (V.append (V.reverse xs) (V.reverse ys)) "reversed")
 ```
 
-That law is wrong, and `idyll test` says so with the smallest vectors that
-show it:
+That law is wrong, and `idyll test` says so with small vectors that show it:
 
 ```
 reversed: expected #[1, 0], got #[0, 1]
@@ -89,9 +88,9 @@ data Expr = Lit Int | @weight(3) Add Expr Expr | Neg Expr
 ```
 
 `@weight(3)` makes a constructor three times as often as one with no weight,
-and `@weight(0)` never. Values that hold others of their type stay a
-reasonable size, and a failing one shrinks towards the constructor nearest an
-end. (An `@derive(Arbitrary)` needs an Idyll with derives imported by name,
+and `@weight(0)` never. A value holds about as many others as its size at most,
+and always comes to an end, whatever types it goes through. A failing one
+shrinks towards the constructor nearest an end. (An `@derive(Arbitrary)` needs an Idyll with derives imported by name,
 idyll-org/Idyll#263.)
 
 Where not every value the type has makes sense, write the instance:
@@ -101,7 +100,8 @@ instance Arbitrary Date where
   arbitrary n = date (between 1900 2100) (between 1 13) (between 1 29)
 ```
 
-`n` is the size, which grows over a test's cases from 0 to 40. There are
+`n` is the size: 0 in a test's first case, 1 in the second, and so on to 40 and
+round again. There are
 instances for the prelude's and Std's types: the integers of every width,
 `Float`, `BigInt`, `Nat`, `Bool`, `Char`, `String`, pairs, `Maybe`, `Result`,
 `Either`, `List`, `Array`, `Vector`, `Map`, `Set`, `HashMap` and `Tree`.
@@ -112,7 +112,7 @@ the infinities, `-0.0`. So don't use a plain `Int` as a count of things to
 make; draw one from a range.
 
 `QuickCheck.Generators` has the pieces to make others from: `among`,
-`frequency`, `suchThat`, `several`, `some`, `exactly`, `shuffled`, `someOf`,
+`frequency`, `suchThat`, `character`, `several`, `some`, `exactly`, `shuffled`, `someOf`,
 `mapOf`, `setOf`, `textOf`, `identifier`, `around`, `integer`, `float`.
 Std's `between`, `element`, `oneOf`, `maybe`, `vector` and `text` go with them.
 
@@ -138,7 +138,7 @@ the way to look at what a generator makes:
 
 ```
 held of 100 cases
-  26% long
+  31% long
   19% empty
 ```
 
@@ -165,7 +165,10 @@ It fails if there are more than 100,000.
 
 ## A failure again
 
-A failure ends with its draws. `replay` checks that one case:
+A failing case is made smaller by drawing less and lower for as long as it still
+fails. That finds a small case, though not always the smallest: a number may be
+left at the greatest `Int` where 5 would have done. A failure ends with its
+draws, and `replay` checks that one case:
 
 ```idris
 use QuickCheck (replay)

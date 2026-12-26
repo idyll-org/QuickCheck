@@ -36,11 +36,43 @@ data Tagged (a : Type) where
 instance Debug a => Debug (Tagged a) where
   debug (Tagged.Tagged s x) = "Tagged(" ++ debug s ++ ", " ++ debug x ++ ")"
 
+-- Types that end only through others. Each hangs if a constructor is chosen
+-- by its own declaration alone.
+@derive(Debug, Arbitrary)
+data Ground = Whole Int | Text String
+
+@derive(Debug, Arbitrary)
+data Term = Under Clause | Const Ground
+
+@derive(Debug, Arbitrary)
+data Clause = Eval Term | Print Ground
+
+@derive(Debug, Arbitrary)
+data Bushy = Call Thorny Thorny Thorny | Stem Ground
+
+@derive(Debug, Arbitrary)
+data Thorny = Thorns Bushy Bushy Bushy Bushy | Spike Ground
+
+@derive(Debug, Arbitrary)
+data Paired = Two (Paired, Int) | Many (Array Paired)
+
+@derive(Debug, Arbitrary)
+data Side = Side (Result Side Suit)
+
+@derive(Debug, PartialEq, Arbitrary)
+data Coin = @weight(4) Heads | Tails
+
+-- parameters named as what a derive writes might name things
+@derive(Debug, Arbitrary)
+data Named n k = Named n | Both k (Named n k)
+
 use Suit.*
 use Expr.*
 use Stmt.*
+use Coin.*
 
--- What a generator makes of draws of 0, as text.
+-- What a generator makes of draws of 0, as text. (Of size 0 too, for a type
+-- that ends through another: a failing case is made smaller size first.)
 simplest : {a : Type} -> {auto d : Debug a} -> (() -> a ! Gen) -> String
 simplest item = debug (generated V.empty item)
 
@@ -54,6 +86,12 @@ drawsOfZeroMakeTheSimplest u =
       e = assertEq (simplest (\v -> (arbitrary 40 : Block))) "Block(#[])" "and one another"
       f = assertEq (simplest (\v -> (arbitrary 40 : Stmt))) "Skip" "the other"
       g = assertEq (simplest (\v -> (arbitrary 40 : Rose Int))) "Rose(0, #[])" "inside another type"
+      h = assertEq (simplest (\v -> (arbitrary 0 : Term))) "Const(Whole(0))" "through another"
+      i = assertEq (simplest (\v -> (arbitrary 0 : Clause))) "Print(Whole(0))" "and back"
+      j = assertEq (simplest (\v -> (arbitrary 0 : Bushy))) "Stem(Whole(0))" "of many"
+      k = assertEq (simplest (\v -> (arbitrary 0 : Paired))) "Many(#[])" "in a pair"
+      l = assertEq (simplest (\v -> (arbitrary 0 : Side))) "Side(Ok(Clubs))" "in a result"
+      m = assertEq (simplest (\v -> (arbitrary 0 : Named Int Bool))) "Named(0)" "named n and k"
   in assertEq (simplest (\v -> (arbitrary 40 : Tagged Int))) "Tagged(\"\", 0)" "given by its type"
 
 @terminating
@@ -79,6 +117,8 @@ everyConstructorIsMade u =
         b = assertTrue (hides e == False) "a weight of 0"
         c = cover 15 (height e > 2) "deep"
         d = cover 10 (s == Clubs) "clubs"
+        h = cover 70 (given "coin" == Heads) "heads, four times in five"
+        i = cover 10 (given "other" == Tails) "tails"
         f = cover 10 (s == Diamonds) "diamonds"
         g = cover 10 (s == Hearts) "hearts"
     in cover 10 (s == Spades) "spades")
@@ -91,3 +131,25 @@ typesThatHoldEachOtherEnd u =
         r = (given "r" : Rose Int)
         t = (given "t" : Tree Card)
     in ())
+
+-- How many constructors.
+@terminating
+bushySize : Bushy -> Int
+bushySize (Bushy.Call a b c) = 1 + thornySize a + thornySize b + thornySize c
+bushySize (Bushy.Stem g) = 1
+
+@terminating
+thornySize : Thorny -> Int
+thornySize (Thorny.Thorns a b c d) = 1 + bushySize a + bushySize b + bushySize c + bushySize d
+thornySize (Thorny.Spike g) = 1
+
+@test
+typesThatEndThroughOthersStaySmall : () -> () ! Test
+typesThatEndThroughOthersStaySmall u =
+  check (\p ->
+    let t = (given "t" : Term)
+        c = (given "c" : Clause)
+        b = (given "b" : Bushy)
+        q = (given "q" : Paired)
+        s = (given "s" : Side)
+    in assertTrue (bushySize b < 200) "of a size to read")
