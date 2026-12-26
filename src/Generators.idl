@@ -117,14 +117,14 @@ integerOf width n
     kind = pick 20
 
 -- Any `Float`, but mostly one within `n` of 0, whole or with a few binary
--- places. One in ten is one that code forgets (`-0.0`, the infinities, NaN,
+-- places. One in five is one that code forgets (NaN, the infinities, `-0.0`,
 -- the largest, the smallest), and one in ten is of any size at all.
 @pub
 float : Int -> Float ! Gen
 float n
   | kind < 5 = toFloat (around n)
-  | kind < 8 = scaled (toFloat (around (n * 64))) (0 - pick 7)
-  | kind == 8 = among 0.0 awkward
+  | kind < 7 = scaled (toFloat (around (n * 64))) (0 - pick 7)
+  | kind < 9 = among 0.0 awkward
   | otherwise = scaled (toFloat (around 9007199254740991)) (around 1000)
   where
     kind = pick 10
@@ -137,6 +137,7 @@ scaled x k
   | k < 0 = scaled (x * 0.5) (k + 1)
   | otherwise = x
 
+-- (NaN is there twice, being the one that breaks most.)
 awkward : Vector Float
 awkward =
   #[
@@ -145,6 +146,7 @@ awkward =
     0.0 * (0.0 - 1.0),
     1.0 / 0.0,
     0.0 - 1.0 / 0.0,
+    0.0 / 0.0,
     0.0 / 0.0,
     scaled 9007199254740991.0 971,
     scaled 1.0 (0 - 1022),

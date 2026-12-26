@@ -1,0 +1,98 @@
+-- Runs of commands against a queue that is right, one that is not, and a
+-- store whose commands use what earlier ones gave back.
+
+use Std.Test (assertEq, assertTrue, failure)
+use Std.Test.Property (Gen, pick, between)
+use Std.Collections.List as L
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Case (Case, cover, label)
+use Check (check)
+use Commands (commands)
+use Generators (among)
+
+@derive(Debug)
+data Cmd = Push Int | Pop
+
+use Cmd.*
+
+someCmd : List Int -> Cmd ! Gen
+someCmd model
+  | pick 2 == 0 = Push (between 1 10)
+  | otherwise = Pop
+
+-- A queue of two lists, the back one the wrong way round.
+data Queue = Queue (List Int) (List Int)
+
+-- The first out, and the queue without it. `turned` is what the back list
+-- is made to be the front with, and should be `reverse`.
+pop : (List Int -> List Int) -> Queue -> (Maybe Int, Queue)
+pop turned (Queue (x :: front) back) = (Just x, Queue front back)
+pop turned (Queue Nil back) =
+  case turned back of
+    Nil -> (Nothing, Queue Nil Nil)
+    x :: front -> (Just x, Queue front Nil)
+
+againstAList : (List Int -> List Int) -> () -> () ! {Gen, Case, Test}
+againstAList turned p =
+  let end =
+        commands (Nil, Queue Nil Nil) (\(model, q) ->
+          someCmd model) (\(model, Queue front back) c ->
+          case c of
+            Push n -> (L.append model (n :: Nil), Queue front (n :: back))
+            Pop ->
+              case pop turned (Queue front back) of
+                (got, after) ->
+                  let u = assertEq got (L.head model) "pop"
+                  in (Std.Maybe.withDefault Nil (L.tail model), after))
+  in cover 20 (L.length (Std.Tuple.fst end) > 1) "ends with some in it"
+
+@test
+aQueueBehavesAsAList : () -> () ! Test
+aQueueBehavesAsAList u = check (againstAList L.reverse)
+
+@test
+aWrongQueueFailsInThreeCommands : () -> () ! Test
+aWrongQueueFailsInThreeCommands u =
+  case failure (\v -> check (againstAList (\xs -> xs))) of
+    (failed, why) ->
+      let a =
+            assertTrue (Std.String.startsWith "pop: expected Just(1), got Just(2)\n  step 1 = Push(1)\n  step 2 = Push(2)\n  step 3 = Pop\n  after" why) why
+      in assertTrue failed "it fails"
+
+-- A store that gives out a key for what is put in it. A `Get` is of a key
+-- that an earlier `Put` gave back, which only doing it can tell.
+@derive(Debug)
+data Store = Put Int | Get Int
+
+use Store.*
+
+keyOf : Int -> Int
+keyOf n = 1000 - n * 7
+
+someStore : Vector (Int, Int) -> Store ! Gen
+someStore known =
+  case V.get known (pick (V.len known + 1) - 1) of
+    Nothing -> Put (between 0 100)
+    Just (key, n) -> Get key
+
+-- `known` is each key given out, and what was put for it.
+useStore : Ref (List Int) -> Vector (Int, Int) -> Store -> Vector (Int, Int) ! {Case, Test, Mut}
+useStore held known (Put n) =
+  let key = keyOf (L.length (getRef held))
+      u = setRef held (n :: getRef held)
+  in V.pushBack known (key, n)
+useStore held known (Get key) =
+  let put = V.find (\(k, n) -> k == key) known
+      got = V.get (V.fromList (L.reverse (getRef held))) ((1000 - key) / 7)
+      u = assertEq got (Std.Maybe.map Std.Tuple.snd put) "what was put"
+      v = label "gets"
+  in known
+
+@test
+aCommandUsesWhatAnEarlierOneGaveBack : () -> () ! {Test, Mut}
+aCommandUsesWhatAnEarlierOneGaveBack u =
+  check (\p ->
+    let held = newRef Nil
+        end = commands V.empty someStore (useStore held)
+    in cover 30 (V.len end > 2) "more than two put")

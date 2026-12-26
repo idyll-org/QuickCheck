@@ -1,0 +1,66 @@
+-- Something with a state, checked against a model of it: a run of commands,
+-- each made from where the model is, done to the real thing, and compared.
+--
+--   data Cmd = Push Int | Pop
+--
+--   @test
+--   behavesAsAList : () -> () ! Test
+--   behavesAsAList u =
+--     check (\p ->
+--       let q = Queue.new ()
+--           end = commands Nil someCmd (step q)
+--       in ())
+--
+--   -- a command that makes sense where the model is
+--   someCmd : List Int -> Cmd ! Gen
+--
+--   -- do it, assert that what came back is what the model says, and answer
+--   -- where the model is then
+--   step : Queue -> List Int -> Cmd -> List Int ! {Test, Mut}
+--
+-- Making a command and doing it take turns. So a command can use what an
+-- earlier one really gave back (a handle, a key), by the model's keeping
+-- it; and when a failing run is made shorter, the commands after what is
+-- taken out are made again from where the model then is, so that a run is
+-- always one that makes sense, and nothing has to say which are not.
+--
+-- A failure shows the run, a line for each command:
+--
+--   pop: expected Just(1), got Just(2)
+--     step 1 = Push(1)
+--     step 2 = Push(2)
+--     step 3 = Pop
+--     after 9 cases, on draws ..
+
+use Std.Test.Property (Gen, pick)
+use Case (Case, note, size)
+
+-- A run of commands from `start`, about half as many as the size of the
+-- case: each made by `command` from the model, and done by `step`, which
+-- answers the model after it. The model at the end.
+@pub
+commands
+   : {m c : Type}
+  -> {auto d : Debug c}
+  -> m
+  -> (m -> c ! {Gen, Case | e})
+  -> (m -> c -> m ! {Gen, Case | e})
+  -> m ! {Gen, Case | e}
+commands start command step = commandsFrom (size ()) 1 start command step
+
+@terminating
+commandsFrom
+   : {m c : Type}
+  -> {auto d : Debug c}
+  -> Int
+  -> Int
+  -> m
+  -> (m -> c ! {Gen, Case | e})
+  -> (m -> c -> m ! {Gen, Case | e})
+  -> m ! {Gen, Case | e}
+commandsFrom n i model command step
+  | n <= 0 or pick (n / 2 + 2) == 0 = model
+  | otherwise =
+    let c = command model
+        u = note "step ${i}" (debug c)
+    in commandsFrom n (i + 1) (step model c) command step

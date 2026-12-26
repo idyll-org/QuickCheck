@@ -1,0 +1,111 @@
+-- The laws, on instances that keep them and on ones that break each.
+
+use Std.Test (assertEq, assertTrue, failure)
+use Std.Test.Property (Gen, pick)
+use Std.Cmp (Ord)
+use Std.Hash (Hash)
+use Std.Num.BigInt (BigInt)
+use Std.Num.BigInt as B
+use Std.Collections.List as L
+use Std.Collections.Map (Map)
+use Std.Collections.Set (Set)
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Std.String as S
+use Case (Case, cover)
+use Check (check)
+use Arbitrary (Arbitrary, given)
+use Laws as Laws
+
+@test
+integersAreOrdered : () -> () ! Test
+integersAreOrdered u =
+  let a = check (\p -> Laws.order (given "x" : Int) (given "y") (given "z"))
+      b = check (\p -> Laws.order (given "x" : Int8) (given "y") (given "z"))
+      c = check (\p -> Laws.order (given "x" : UInt64) (given "y") (given "z"))
+  in check (\p -> Laws.order (given "x" : BigInt) (given "y") (given "z"))
+
+@test
+textIsOrdered : () -> () ! Test
+textIsOrdered u =
+  let a = check (\p -> Laws.order (given "x" : Char) (given "y") (given "z"))
+  in check (\p -> Laws.order (given "x" : String) (given "y") (given "z"))
+
+@test
+floatsAreOrderedInPart : () -> () ! Test
+floatsAreOrderedInPart u =
+  let a = check (\p -> Laws.partialOrder (given "x" : Float) (given "y") (given "z"))
+      (failed, why) =
+        failure (\v -> check (\p -> Laws.equality (given "x" : Float) (given "y") (given "z")))
+  in assertTrue (failed and S.contains "x = NaN" why) why
+
+@test
+collectionsAreEqualAndHashAlike : () -> () ! Test
+collectionsAreEqualAndHashAlike u =
+  let a = check (\p -> Laws.equality (given "x" : Vector (Maybe Int)) (given "y") (given "z"))
+      b = check (\p -> Laws.equality (given "x" : Map Int Bool) (given "y") (given "z"))
+      c = check (\p -> Laws.hashing (given "x" : Set Int8) (given "y"))
+      d = check (\p -> Laws.hashing (given "x" : List Bool) (given "y"))
+  in check (\p -> Laws.hashing (given "x" : (Bool, Maybe Bool)) (given "y"))
+
+@test
+additionAndJoining : () -> () ! Test
+additionAndJoining u =
+  let a = check (\p -> Laws.associative (\x y -> x + y) (given "x" : Int) (given "y") (given "z"))
+      b = check (\p -> Laws.commutative (\x y -> x * y) (given "x" : BigInt) (given "y"))
+      c = check (\p -> Laws.identity (\x y -> x ++ y) "" (given "x"))
+      d = check (\p -> Laws.associative V.append (given "x" : Vector Int) (given "y") (given "z"))
+      e = check (\p -> Laws.idempotent L.sort (given "x"))
+  in check (\p -> Laws.roundTrip Just (\(n : BigInt) -> B.fromString (display n)) (given "n"))
+
+-- What is wrong with each of these is what its name says.
+data Backwards = Backwards Int
+
+instance PartialEq Backwards where
+  Backwards x == Backwards y = x <= y
+
+data Reflexive = Reflexive Int
+
+instance PartialEq Reflexive where
+  Reflexive x == Reflexive y = x == y
+
+instance PartialOrd Reflexive where
+  Reflexive x < Reflexive y = x <= y
+
+data Unhashed = Unhashed Int Int
+
+instance PartialEq Unhashed where
+  Unhashed x a == Unhashed y b = x == y
+
+instance Hash Unhashed where
+  hash (Unhashed x a) = x + a
+
+wrong : (() -> () ! {Gen, Case, Test}) -> String
+wrong prop = case failure (\v -> check prop) of (failed, why) -> if failed then why else "held"
+
+says : String -> String -> () ! Test
+says why law = assertTrue (S.startsWith law why) why
+
+@test
+aBrokenInstanceBreaksItsLaw : () -> () ! Test
+aBrokenInstanceBreaksItsLaw u =
+  let a =
+        says (wrong (\p ->
+          Laws.equality (Backwards (pick 3)) (Backwards (pick 3)) (Backwards (pick 3)))) "x == y as y == x"
+      b =
+        says (wrong (\p ->
+          Laws.partialOrder (Reflexive (pick 3)) (Reflexive (pick 3)) (Reflexive (pick 3)))) "x < x"
+      c =
+        says (wrong (\p ->
+          Laws.hashing (Unhashed (pick 2) (pick 2)) (Unhashed (pick 2) (pick 2)))) "hash x as hash y"
+      d =
+        says (wrong (\p ->
+          Laws.commutative (\x y -> x ++ y) (given "x" : String) (given "y"))) "commutative"
+      e =
+        says (wrong (\p ->
+          Laws.associative (\x y -> x - y) (given "x" : Int) (given "y") (given "z"))) "associative"
+      f =
+        says (wrong (\p ->
+          Laws.identity (\x y -> x - y) 0 (given "x" : Int))) "the unit on the left"
+      g = says (wrong (\p -> Laws.idempotent (\x -> x + 1) (given "x" : Int))) "done twice"
+  in says (wrong (\p -> Laws.roundTrip (\x -> x) (\x -> x / 2) (given "x" : Int))) "there and back"

@@ -108,7 +108,7 @@ refuseIndexed d (Ctor.Ctor attrs name fields) = ()
 refuseIndexed d (Ctor.Sig attrs name ty)
   | renderTerm (resultOf ty) == renderTerm (E.dataType d) = ()
   | otherwise =
-    failAt name "${name} makes a ${renderTerm (resultOf ty)}, and not any ${renderTerm (E.dataType d)}: write the instances it has by hand"
+    failAt name "${name} makes only some of ${E.dataName d}'s types, not any of them: write the instance by hand"
 
 @terminating
 resultOf : Term -> Term

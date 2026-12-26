@@ -1,0 +1,49 @@
+-- Generated functions: laws that hold of every function, and one that does
+-- not, refuted by a small one.
+
+use Std.Test (assertEq, assertTrue, failure)
+use Std.Test.Property (Gen, generated)
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Case (Case, cover)
+use Check (check)
+use Arbitrary (arbitrary, given)
+use Fun (Fun, apply, always)
+
+@test
+aFunctionIsTheSameEachTime : () -> () ! Test
+aFunctionIsTheSameEachTime u =
+  check (\p ->
+    let f = (given "f" : Fun (Int, String) Int)
+        x = (given "x" : (Int, String))
+        y = (given "y" : (Int, String))
+        a = cover 20 (apply f x != apply f y) "tells two apart"
+    in assertEq (apply f x) (apply f x) "asked twice")
+
+@test
+filteringGoesEitherWayRound : () -> () ! Test
+filteringGoesEitherWayRound u =
+  check (\p ->
+    let f = (given "f" : Fun Int Bool)
+        xs = (given "xs" : Vector Int)
+    in assertEq (V.filter (apply f) (V.reverse xs)) (V.reverse (V.filter (apply f) xs)) "filter")
+
+@test
+aWrongLawIsRefutedByASmallFunction : () -> () ! Test
+aWrongLawIsRefutedByASmallFunction u =
+  let wrong =
+        \(v : ()) ->
+          check (\p ->
+            let f = (given "f" : Fun Int Int)
+                x = (given "x" : Int)
+            in assertEq (apply f (x + 1)) (apply f x + 1) "goes up")
+  in assertEq (failure wrong)
+    (True, "goes up: expected 1, got 0\n  f = \\x -> 0\n  x = 0\n  after 1 cases, on draws #[0, 0, 0, 0, 0]")
+    "the simplest function"
+
+@test
+aFunctionIsShown : () -> () ! Test
+aFunctionIsShown u =
+  let f = generated #[0, 3, 0, 1, 0, 4, 0] (\v -> (arbitrary 10 : Fun Int Int))
+      a = assertEq (debug f) "\\x -> #[3, 4] at (hash x) mod 2" "two answers"
+  in assertEq (debug (always 7 : Fun String Int)) "\\x -> 7" "one"

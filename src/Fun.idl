@@ -1,0 +1,46 @@
+-- Functions as something to generate: `Fun a b`, a function from `a` to `b`
+-- that can be shown when a property fails for it.
+--
+--   check (\p ->
+--     let f = (given "f" : Fun Int Bool)
+--         xs = (given "xs" : Vector Int)
+--     in assertEq (V.filter (apply f) (V.reverse xs)) (V.reverse (V.filter (apply f) xs)) "either way round")
+--
+-- A `Fun` is a row of answers, and gives `x` the one that the hash of `x`
+-- falls to: so it answers alike for equal arguments, differently for others,
+-- and shrinks to fewer answers and then to one, a constant function.
+-- A function of two arguments is a `Fun (a, b) c`.
+
+use Std.Hash (Hash, hash)
+use Std.Test.Property (Gen)
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use Arbitrary (Arbitrary, arbitrary)
+use Generators (several)
+
+-- The answers: there is always the first.
+@pub
+data Fun a b = Answers b (Vector b)
+
+use Fun.*
+
+@pub
+apply : {a b : Type} -> {auto h : Hash a} -> Fun a b -> a -> b
+apply (Answers first rest) x = V.getOr first rest (slot (hash x) (V.len rest + 1) - 1)
+
+-- The function that answers `y` whatever it is given.
+@pub
+always : {a b : Type} -> b -> Fun a b
+always y = Answers y V.empty
+
+-- `h` modulo `n`, from 0 whatever the sign of `h`.
+slot : Int -> Int -> Int
+slot h n = let r = h % n in if r < 0 then r + n else r
+
+instance Arbitrary b => Arbitrary (Fun a b) where
+  arbitrary n = let first = arbitrary (n / 2) in Answers first (several n (\u -> arbitrary (n / 2)))
+
+instance Debug b => Debug (Fun a b) where
+  debug (Answers first rest)
+    | V.isEmpty rest = "\\x -> ${first:?}"
+    | otherwise = "\\x -> ${V.pushFront rest first:?} at (hash x) mod ${V.len rest + 1}"

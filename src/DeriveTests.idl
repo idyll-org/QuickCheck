@@ -1,0 +1,48 @@
+-- What the derive says of a type it cannot make. (What it makes of one it
+-- can is checked in `Example/`: a derive is used by another package.)
+
+use Std.Elab (Data, Ctor, Term, Attr, Visibility, Param, Name, Failure, elab, local, arrow, apps)
+use Std.Elab as E
+use Std.Test (assertEq, assertTrue)
+use Std.String as S
+use Derive (deriveArbitrary)
+
+-- How the derive gives up on a type `T` of these constructors.
+refused : List Ctor -> String
+refused ctors =
+  case elab (\v ->
+    deriveArbitrary (Data.Data Nil Visibility.Private "T" (Param.Param "a" Nothing :: Nil) ctors)) 0 of
+    (Err (Failure.Failure at why), warnings, n) -> why
+    (Ok ds, warnings, n) -> E.render ds
+
+plain : String -> List Term -> Ctor
+plain name fields = Ctor.Ctor Nil name fields
+
+weighing : List E.Lit -> Ctor
+weighing args = Ctor.Ctor (Attr.Attr "weight" args :: Nil) "K" Nil
+
+self : Term
+self = apps (local "T") (local "a" :: Nil)
+
+@test
+aTypeItCannotMakeIsRefused : () -> () ! Test
+aTypeItCannotMakeIsRefused u =
+  let badWeight = "a weight is one number, 0 or more: @weight(3)"
+      a = assertEq (refused Nil) "T has no constructor to make" "none"
+      b =
+        assertEq (refused (weighing (E.Lit.Int 0 :: Nil) :: Nil)) "T has no constructor to make" "none with a weight"
+      c =
+        assertEq (refused (plain "K" (self :: Nil) :: plain "L" (local "Int" :: self :: Nil) :: Nil))
+          "every constructor of T holds a T, so there is none to begin with"
+          "endless"
+      d =
+        assertEq (refused (plain "K" (arrow (local "Int") (local "Int") :: Nil) :: Nil))
+          "K holds a function, which has no Arbitrary: QuickCheck's Fun is one that has"
+          "a function"
+      e = assertEq (refused (weighing (E.Lit.Str "a" :: Nil) :: Nil)) badWeight "a weight of text"
+      f =
+        assertEq (refused (weighing (E.Lit.Int (0 - 1) :: Nil) :: Nil)) badWeight "a weight below 0"
+      g = assertEq (refused (weighing Nil :: Nil)) badWeight "a weight of nothing"
+  in assertEq (refused (Ctor.Sig Nil "K" (apps (local "T") (local "Int" :: Nil)) :: Nil))
+    "K makes only some of T's types, not any of them: write the instance by hand"
+    "an indexed type"

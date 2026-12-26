@@ -1,0 +1,128 @@
+-- What has to hold of an instance, for it to be one: the laws the prelude's
+-- and Std's traits only say in their comments. And the shapes most laws of
+-- one's own have: a round trip, an operation that is associative.
+--
+--   use QuickCheck.Laws as Laws
+--
+--   @test
+--   versionsAreOrdered : () -> () ! Test
+--   versionsAreOrdered u =
+--     check (\p -> Laws.order (given "x" : Version) (given "y") (given "z"))
+--
+-- Each takes the values it is about, so they can be any a generator makes.
+-- A law that is about equal values, or ones in order, is checked where they
+-- are: let small ones be made, or values that are often equal.
+
+use Std.Test (assertEq, assertTrue, assertFalse)
+use Std.Bool (not)
+use Std.Cmp (Ord, compare)
+use Std.Hash (Hash, hash)
+use Std.Ordering (Ordering, invert, isLess, isEqual)
+
+-- `==` is an equality: everything is equal to itself, either way round, and
+-- through a third; and `!=` is the other answer. (A `Float` breaks the
+-- first: NaN is not equal to itself.)
+@pub
+equality : {a : Type} -> {auto q : PartialEq a} -> a -> a -> a -> () ! Test
+equality x y z =
+  let a = assertTrue (x == x) "x == x"
+      b = assertEq (x == y) (y == x) "x == y as y == x"
+      c = assertEq (x != y) (not (x == y)) "x != y as not (x == y)"
+  in assertTrue (not (x == y and y == z) or x == z) "x == z where x == y and y == z"
+
+-- `<` is a partial order, and `>`, `<=` and `>=` agree with it.
+@pub
+partialOrder : {a : Type} -> {auto o : PartialOrd a} -> a -> a -> a -> () ! Test
+partialOrder x y z =
+  let a = assertFalse (x < x) "x < x"
+      b = assertFalse (x < y and y < x) "x < y and y < x"
+      c = assertTrue (not (x < y and y < z) or x < z) "x < z where x < y and y < z"
+      d = assertFalse (x < y and x == y) "x < y and x == y"
+      e = assertEq (x > y) (y < x) "x > y as y < x"
+      f = assertEq (x <= y) (x < y or x == y) "x <= y as x < y or x == y"
+  in assertEq (x >= y) (y < x or x == y) "x >= y as y < x or x == y"
+
+-- `compare` is a total order: `partialOrder` and `equality` hold, any two
+-- values are in one order or the other or equal, and `<` and `==` say the
+-- same as `compare`.
+@pub
+order : {a : Type} -> {auto o : Ord a} -> a -> a -> a -> () ! Test
+order x y z =
+  let a = equality x y z
+      b = partialOrder x y z
+      c = assertTrue (x < y or y < x or x == y) "x < y or y < x or x == y"
+      d = assertEq (isLess (compare x y)) (x < y) "compare x y is Less as x < y"
+      e = assertEq (isEqual (compare x y)) (x == y) "compare x y is Equal as x == y"
+  in assertTrue (same (compare y x) (invert (compare x y))) "compare y x is compare x y inverted"
+
+same : Ordering -> Ordering -> Bool
+same a b = isLess a == isLess b and isEqual a == isEqual b
+
+-- Equal values have equal hashes.
+@pub
+hashing : {a : Type} -> {auto h : Hash a} -> a -> a -> () ! Test
+hashing x y =
+  let a = assertEq (hash x) (hash x) "hash x"
+  in if x == y then assertEq (hash x) (hash y) "hash x as hash y where x == y" else ()
+
+-- `trip x`, there and back, is `end x`: a printer and its parser, an encoder
+-- and its decoder, `roundTrip Ok (\x -> parse (show x)) x`, or with nothing
+-- that can fail, `roundTrip (\x -> x) (\x -> decode (encode x)) x`.
+@pub
+roundTrip
+   : {a b : Type}
+  -> {auto q : PartialEq b}
+  -> {auto d : Debug b}
+  -> (a -> b)
+  -> (a -> b ! {Test | e})
+  -> a
+  -> () ! {Test | e}
+roundTrip end trip x = assertEq (trip x) (end x) "there and back"
+
+@pub
+associative
+   : {a : Type}
+  -> {auto q : PartialEq a}
+  -> {auto d : Debug a}
+  -> (a -> a -> a ! {Test | e})
+  -> a
+  -> a
+  -> a
+  -> () ! {Test | e}
+associative op x y z = assertEq (op (op x y) z) (op x (op y z)) "associative"
+
+@pub
+commutative
+   : {a : Type}
+  -> {auto q : PartialEq a}
+  -> {auto d : Debug a}
+  -> (a -> a -> a ! {Test | e})
+  -> a
+  -> a
+  -> () ! {Test | e}
+commutative op x y = assertEq (op x y) (op y x) "commutative"
+
+-- `unit` leaves `x` as it is, on either side.
+@pub
+identity
+   : {a : Type}
+  -> {auto q : PartialEq a}
+  -> {auto d : Debug a}
+  -> (a -> a -> a ! {Test | e})
+  -> a
+  -> a
+  -> () ! {Test | e}
+identity op unit x =
+  let a = assertEq (op unit x) x "the unit on the left"
+  in assertEq (op x unit) x "the unit on the right"
+
+-- `f` done twice is `f` done once: a formatter, a sort.
+@pub
+idempotent
+   : {a : Type}
+  -> {auto q : PartialEq a}
+  -> {auto d : Debug a}
+  -> (a -> a ! {Test | e})
+  -> a
+  -> () ! {Test | e}
+idempotent f x = let once = f x in assertEq (f once) once "done twice"
