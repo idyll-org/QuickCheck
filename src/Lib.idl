@@ -1,8 +1,22 @@
-@pub
-use Std.Test.Property (Gen)
+-- QuickCheck: properties of a program, checked on many values it makes up.
+--
+-- The names most tests need. The rest are in their modules: more
+-- generators in `QuickCheck.Generators`, a generated function in
+-- `QuickCheck.Fun`, a run of commands in `QuickCheck.Commands`, the laws of
+-- the traits in `QuickCheck.Laws`, and every way to check a property in
+-- `QuickCheck.Check`.
 
 @pub
-use Case (Case, assume, classify, cover)
+use Std.Test.Property (Gen, pick, between)
 
 @pub
-use Check (check, checkWith)
+use Case (Case, assume, discard, label, classify, cover, note)
+
+@pub
+use Arbitrary (Arbitrary, arbitrary, given, givenFrom)
+
+@pub
+use Derive (Arbitrary)
+
+@pub
+use Check (check, checkWith, checkAll, replay, quickCheck, standard)

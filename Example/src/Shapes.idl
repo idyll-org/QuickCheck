@@ -1,0 +1,93 @@
+-- Types of every shape `@derive(Arbitrary)` takes, and what it makes of them.
+
+use Std.Test (assertEq, assertTrue)
+use Std.Test.Property (Gen, generated)
+use Std.Collections.Map (Map)
+use Std.Collections.Vector (Vector)
+use Std.Collections.Vector as V
+use QuickCheck (Arbitrary, arbitrary, given, check, cover, classify)
+
+@derive(Debug, PartialEq, Arbitrary)
+data Suit = Clubs | Diamonds | Hearts | Spades
+
+@derive(Debug, PartialEq, Arbitrary)
+record Card = { suit : Suit, rank : Int }
+
+@derive(Debug, PartialEq, Arbitrary)
+data Expr = Add Expr Expr | Neg Expr | Lit Int | @weight(0) Hidden
+
+@derive(Debug, PartialEq, Arbitrary)
+data Tree a = Node (Tree a) a (Tree a) | Tip
+
+-- two types that hold each other
+@derive(Debug, PartialEq, Arbitrary)
+data Block = Block (List Stmt)
+
+@derive(Debug, PartialEq, Arbitrary)
+data Stmt = Loop String Block | Do Expr | Skip
+
+@derive(Debug, Arbitrary)
+data Rose a = Rose a (Vector (Rose a))
+
+@derive(Arbitrary)
+data Tagged (a : Type) where
+  Tagged : String -> a -> Tagged a
+
+instance Debug a => Debug (Tagged a) where
+  debug (Tagged.Tagged s x) = "Tagged(" ++ debug s ++ ", " ++ debug x ++ ")"
+
+use Suit.*
+use Expr.*
+use Stmt.*
+
+-- What a generator makes of draws of 0, as text.
+simplest : {a : Type} -> {auto d : Debug a} -> (() -> a ! Gen) -> String
+simplest item = debug (generated V.empty item)
+
+@test
+drawsOfZeroMakeTheSimplest : () -> () ! Test
+drawsOfZeroMakeTheSimplest u =
+  let a = assertEq (simplest (\v -> (arbitrary 40 : Suit))) "Clubs" "an enumeration"
+      b = assertEq (simplest (\v -> (arbitrary 40 : Card))) "Card(Clubs, 0)" "a record"
+      c = assertEq (simplest (\v -> (arbitrary 40 : Expr))) "Lit(0)" "a type that holds itself"
+      d = assertEq (simplest (\v -> (arbitrary 40 : Tree Int))) "Tip" "with a parameter"
+      e = assertEq (simplest (\v -> (arbitrary 40 : Block))) "Block(#[])" "and one another"
+      f = assertEq (simplest (\v -> (arbitrary 40 : Stmt))) "Skip" "the other"
+      g = assertEq (simplest (\v -> (arbitrary 40 : Rose Int))) "Rose(0, #[])" "inside another type"
+  in assertEq (simplest (\v -> (arbitrary 40 : Tagged Int))) "Tagged(\"\", 0)" "given by its type"
+
+@terminating
+height : Expr -> Int
+height (Add a b) = 1 + Std.Cmp.max (height a) (height b)
+height (Neg a) = 1 + height a
+height e = 1
+
+@terminating
+hides : Expr -> Bool
+hides (Add a b) = hides a or hides b
+hides (Neg a) = hides a
+hides Hidden = True
+hides e = False
+
+@test
+everyConstructorIsMade : () -> () ! Test
+everyConstructorIsMade u =
+  check (\p ->
+    let e = (given "e" : Expr)
+        s = (given "s" : Suit)
+        a = assertTrue (height e < 10) "no higher than its size allows"
+        b = assertTrue (hides e == False) "a weight of 0"
+        c = cover 15 (height e > 2) "deep"
+        d = cover 10 (s == Clubs) "clubs"
+        f = cover 10 (s == Diamonds) "diamonds"
+        g = cover 10 (s == Hearts) "hearts"
+    in cover 10 (s == Spades) "spades")
+
+@test
+typesThatHoldEachOtherEnd : () -> () ! Test
+typesThatHoldEachOtherEnd u =
+  check (\p ->
+    let b = (given "b" : Block)
+        r = (given "r" : Rose Int)
+        t = (given "t" : Tree Card)
+    in ())

@@ -1,0 +1,2 @@
+main : () -> () ! Eff
+main u = ()
