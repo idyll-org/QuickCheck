@@ -23,7 +23,7 @@ use Std.Test.Property (Gen, pick)
 use Std.Random (seed)
 use Std.Cmp (clamp, comparing, max, reversed)
 use Std.Num.Int (compare)
-use Std.Sort (sortVectorBy)
+use Std.Sort as Sort
 use Std.Tuple (fst, snd)
 use Std.Collections.Map as M
 use Std.Collections.Map (Map)
@@ -283,7 +283,7 @@ boundedFrom given act start =
 -- or a program that checks something. Nothing fails.
 @pub
 quickCheck : (() -> () ! {Gen, Case, Test, Abort | e}) -> () ! {Console | e}
-quickCheck prop = prop |> run standard |> reportText |> putStrLn
+quickCheck prop = prop |> run standard |> reportText |> println
 
 -- A report as text: how it ended, then how many cases in a hundred had each
 -- label, the most common first.
@@ -300,7 +300,7 @@ headline r =
     Uncovered why -> "not covered: ${why}"
 
 commonest : Map String Int -> Vector (String, Int)
-commonest labels = sortVectorBy (reversed (comparing snd compare)) (M.toVec labels)
+commonest labels = Sort.vectorBy (reversed (comparing snd compare)) (M.toVec labels)
 
 shareOf : Int -> (String, Int) -> String
 shareOf passed (name, n) = "  ${n * 100 / passed}% ${name}"
