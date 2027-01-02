@@ -263,13 +263,17 @@ boundedFrom
    : {a : Type}
   -> Vector Int
   -> (() -> a ! {Gen | e})
-  -> (Vector (Int, Int) -> (a, Vector (Int, Int)) ! e) ! e
-boundedFrom given act =
-  handle act () with
+  -> Vector (Int, Int)
+  -> (a, Vector (Int, Int)) ! e
+boundedFrom given act start =
+  ((handle act () with
     return x -> \(used : Vector (Int, Int)) -> (x, used)
     pick n k ->
       \(used : Vector (Int, Int)) ->
-        let v = V.getOr 0 given (V.len used) in k v (V.pushBack used (v, n))
+        let v = V.getOr 0 given (V.len used) in k v (V.pushBack used (v, n)))
+     : Vector (Int, Int)
+    -> (a, Vector (Int, Int)) ! e)
+    start
 
 -- ---------------------------------------------------------------------------
 -- Printing

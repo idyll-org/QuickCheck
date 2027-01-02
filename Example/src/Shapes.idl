@@ -80,18 +80,20 @@ simplest item = debug (generated V.empty item)
 drawsOfZeroMakeTheSimplest : () -> () ! Test
 drawsOfZeroMakeTheSimplest u =
   let a = assertEq (simplest (\v -> (arbitrary 40 : Suit))) "Clubs" "an enumeration"
-      b = assertEq (simplest (\v -> (arbitrary 40 : Card))) "Card(Clubs, 0)" "a record"
-      c = assertEq (simplest (\v -> (arbitrary 40 : Expr))) "Lit(0)" "a type that holds itself"
+      b =
+        assertEq (simplest (\v ->
+          (arbitrary 40 : Card))) "Card { suit = Clubs, rank = 0 }" "a record"
+      c = assertEq (simplest (\v -> (arbitrary 40 : Expr))) "Lit 0" "a type that holds itself"
       d = assertEq (simplest (\v -> (arbitrary 40 : Tree Int))) "Tip" "with a parameter"
-      e = assertEq (simplest (\v -> (arbitrary 40 : Block))) "Block(#[])" "and one another"
+      e = assertEq (simplest (\v -> (arbitrary 40 : Block))) "Block #[]" "and one another"
       f = assertEq (simplest (\v -> (arbitrary 40 : Stmt))) "Skip" "the other"
-      g = assertEq (simplest (\v -> (arbitrary 40 : Rose Int))) "Rose(0, #[])" "inside another type"
-      h = assertEq (simplest (\v -> (arbitrary 0 : Term))) "Const(Whole(0))" "through another"
-      i = assertEq (simplest (\v -> (arbitrary 0 : Clause))) "Print(Whole(0))" "and back"
-      j = assertEq (simplest (\v -> (arbitrary 0 : Bushy))) "Stem(Whole(0))" "of many"
-      k = assertEq (simplest (\v -> (arbitrary 0 : Paired))) "Many(#[])" "in a pair"
-      l = assertEq (simplest (\v -> (arbitrary 0 : Side))) "Side(Ok(Clubs))" "in a result"
-      m = assertEq (simplest (\v -> (arbitrary 0 : Named Int Bool))) "Named(0)" "named n and k"
+      g = assertEq (simplest (\v -> (arbitrary 40 : Rose Int))) "Rose 0 #[]" "inside another type"
+      h = assertEq (simplest (\v -> (arbitrary 0 : Term))) "Const (Whole 0)" "through another"
+      i = assertEq (simplest (\v -> (arbitrary 0 : Clause))) "Print (Whole 0)" "and back"
+      j = assertEq (simplest (\v -> (arbitrary 0 : Bushy))) "Stem (Whole 0)" "of many"
+      k = assertEq (simplest (\v -> (arbitrary 0 : Paired))) "Many #[;]" "in a pair"
+      l = assertEq (simplest (\v -> (arbitrary 0 : Side))) "Side (Ok Clubs)" "in a result"
+      m = assertEq (simplest (\v -> (arbitrary 0 : Named Int Bool))) "Named 0" "named n and k"
   in assertEq (simplest (\v -> (arbitrary 40 : Tagged Int))) "Tagged(\"\", 0)" "given by its type"
 
 @terminating

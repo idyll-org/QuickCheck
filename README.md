@@ -220,9 +220,9 @@ check (\p ->
 A queue that gives out its items in the wrong order fails with:
 
 ```
-pop: expected Just(1), got Just(2)
-  step 1 = Push(1)
-  step 2 = Push(2)
+pop: expected Just 1, got Just 2
+  step 1 = Push 1
+  step 2 = Push 2
   step 3 = Pop
 ```
 

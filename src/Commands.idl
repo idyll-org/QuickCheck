@@ -26,9 +26,9 @@
 --
 -- A failure shows the run, a line for each command:
 --
---   pop: expected Just(1), got Just(2)
---     step 1 = Push(1)
---     step 2 = Push(2)
+--   pop: expected Just 1, got Just 2
+--     step 1 = Push 1
+--     step 2 = Push 2
 --     step 3 = Pop
 --     after 9 cases, on draws ..
 

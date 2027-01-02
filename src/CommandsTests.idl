@@ -58,7 +58,7 @@ aWrongQueueFailsInThreeCommands u =
   case failure (\v -> check (againstAList (\xs -> xs))) of
     (failed, why) ->
       let a =
-            assertTrue (Std.String.startsWith "pop: expected Just(1), got Just(2)\n  step 1 = Push(1)\n  step 2 = Push(2)\n  step 3 = Pop\n  after" why) why
+            assertTrue (Std.String.startsWith "pop: expected Just 1, got Just 2\n  step 1 = Push 1\n  step 2 = Push 2\n  step 3 = Pop\n  after" why) why
       in assertTrue failed "it fails"
 
 -- A store that gives out a key for what is put in it. A `Get` is of a key

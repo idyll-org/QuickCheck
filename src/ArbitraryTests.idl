@@ -51,11 +51,11 @@ everyInstanceIsSimpleAtZeroAndVaries u =
       h = varies Char "'a'"
       i = varies String "\"\""
       k = varies (Maybe Int) "Nothing"
-      l = varies (Result Int String) "Err(0)"
+      l = varies (Result Int String) "Err 0"
       m = varies (List Int) "#[]"
-      n = varies (Array Int) "#[]"
+      n = varies (Array Int) "#[;]"
       o = varies (Vector (Vector Int)) "#[]"
-      p = varies (Either Int Bool) "Left(0)"
+      p = varies (Either Int Bool) "Left 0"
       q = varies (Map Int Bool) (debug (M.empty : Map Int Bool))
       r = varies (Set Int) (debug (Set.empty : Set Int))
   in assertTrue (others (HashMap String Int) > 40) "hash maps vary"
