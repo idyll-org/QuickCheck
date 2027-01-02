@@ -1,6 +1,7 @@
 -- The checker on properties that hold, that do not, and that are not worth
 -- much: what it says of each.
 
+use Std.Collections.Array as Array
 use Std.Test (assertEq, assertTrue, failure)
 use Std.Test.Property (Gen, pick, between, vector)
 use Std.Collections.Map as M
@@ -90,9 +91,9 @@ anAbortFailsTheCase u =
     check (\(p : ()) ->
       let i = pick 5
           x = note "i" (showInt i)
-          y = arrayGet #[10; 20; 30] i
+          y = Array.getOrAbort #[10; 20; 30] i
       in ())))
-    "aborted: arrayGet: index 3 out of bounds (len 3)\n  i = 3\n  after 2 cases, on draws #[0, 3]"
+    "aborted: Array.getOrAbort: index 3 out of bounds (len 3)\n  i = 3\n  after 2 cases, on draws #[0, 3]"
     "aborted"
 
 @test
