@@ -1,6 +1,7 @@
 -- Runs of commands against a queue that is right, one that is not, and a
 -- store whose commands use what earlier ones gave back.
 
+use Std.Ref as Ref
 use Std.Test (assertEq, assertTrue, failure)
 use Std.Test.Property (Gen, pick, between)
 use Std.Collections.List as L
@@ -80,12 +81,12 @@ someStore known =
 -- `known` is each key given out, and what was put for it.
 useStore : Ref (List Int) -> Vector (Int, Int) -> Store -> Vector (Int, Int) ! {Case, Test, Mut}
 useStore held known (Put n) =
-  let key = held |> getRef |> L.length |> keyOf
-      u = setRef held (n :: getRef held)
+  let key = held |> Ref.get |> L.length |> keyOf
+      u = Ref.set held (n :: Ref.get held)
   in V.pushBack known (key, n)
 useStore held known (Get key) =
   let put = V.find (\(k, n) -> k == key) known
-      got = V.get (held |> getRef |> L.reverse |> V.fromList) ((1000 - key) / 7)
+      got = V.get (held |> Ref.get |> L.reverse |> V.fromList) ((1000 - key) / 7)
       u = assertEq got (Maybe.map snd put) "what was put"
       v = label "gets"
   in known
@@ -94,6 +95,6 @@ useStore held known (Get key) =
 aCommandUsesWhatAnEarlierOneGaveBack : () -> () ! {Test, Mut}
 aCommandUsesWhatAnEarlierOneGaveBack u =
   check (\p ->
-    let held = newRef Nil
+    let held = Ref.new Nil
         end = commands V.empty someStore (useStore held)
     in cover 30 (V.len end > 2) "more than two put")

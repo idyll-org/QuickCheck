@@ -6,6 +6,7 @@
 -- it draws nothing but 0, which is what a failing case is made smaller
 -- towards.
 
+use Std.Char as C
 use Std.Test.Property (Gen, char, pick)
 use Std.Num.Bits (shl)
 use Std.Collections.Map as M
@@ -259,9 +260,9 @@ setOf n item = Set.fromVec (several n item)
 @pub
 character : () -> Char ! Gen
 character u
-  | kind == 6 = charFromCode (pick 55296)
-  | kind == 7 = charFromCode (57344 + pick 1056768)
-  | kind == 8 = charFromCode (among 34 #[10, 0, 9, 13, 92, 36, 769, 8203, 65279, 223, 128512])
+  | kind == 6 = C.fromCode (pick 55296)
+  | kind == 7 = C.fromCode (57344 + pick 1056768)
+  | kind == 8 = C.fromCode (among 34 #[10, 0, 9, 13, 92, 36, 769, 8203, 65279, 223, 128512])
   | otherwise = char ()
   where
     kind = pick 10
@@ -280,13 +281,13 @@ identifier n =
   in S.fromChars (first :: V.toList (Std.Test.Property.vector n (\(u : ()) -> wordChar ())))
 
 lower : () -> Char ! Gen
-lower u = charFromCode (97 + pick 26)
+lower u = C.fromCode (97 + pick 26)
 
 wordChar : () -> Char ! Gen
 wordChar u
   | kind < 5 = lower ()
-  | kind == 5 = charFromCode (65 + pick 26)
-  | kind == 6 = charFromCode (48 + pick 10)
+  | kind == 5 = C.fromCode (65 + pick 26)
+  | kind == 6 = C.fromCode (48 + pick 10)
   | otherwise = '_'
   where
     kind = pick 8

@@ -142,7 +142,7 @@ held of 100 cases
   19% empty
 ```
 
-An `abort` in a property, such as `arrayGet` past the end, is a case that
+An `abort` in a property, such as `Array.getOrAbort` past the end, is a case that
 fails, with what it was given. (Dividing by zero stops the program, as in any
 test.)
 
