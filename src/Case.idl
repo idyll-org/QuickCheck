@@ -72,16 +72,17 @@ cover percent cond name = let u = require percent cond name in classify cond nam
 judged : (() -> () ! {Gen, Case, Test, Abort | e}) -> Int -> (Verdict, Log) ! {Gen | e}
 judged prop n = logged (\(u : ()) -> verdict prop) n emptyLog
 
-logged : (() -> Verdict ! {Case | e}) -> Int -> (Log -> (Verdict, Log) ! e) ! e
-logged act n =
-  handle act () with
+logged : (() -> Verdict ! {Case | e}) -> Int -> Log -> (Verdict, Log) ! e
+logged act n start =
+  ((handle act () with
     return v -> \(log : Log) -> (v, log)
     discard u k -> \(log : Log) -> (Discarded, log)
     label name k -> \(log : Log) -> k () { log | labels = V.pushBack log.labels name }
     require p c name k ->
       \(log : Log) -> k () { log | required = V.pushBack log.required (p, c, name) }
     note name shown k -> \(log : Log) -> k () { log | notes = V.pushBack log.notes (name, shown) }
-    size u k -> \(log : Log) -> k n log
+    size u k -> \(log : Log) -> k n log) : Log -> (Verdict, Log) ! e)
+    start
 
 verdict : (() -> () ! {Test, Abort | e}) -> Verdict ! e
 verdict act =
